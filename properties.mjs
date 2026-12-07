@@ -95,24 +95,35 @@ function renderSpace(property, space, states, filter) {
     (space.floor ? ' · ' + escapeHtml(space.floor) : '') + detail + '</li>'
 }
 
-export function renderProperties(properties, message = '', states = new Map(), date = '', filterKey = '', today = date) {
+export function renderProperties(properties, message = '', states = new Map(), date = '', filterKey = '', today = date, propertyId = 0) {
   const filter = availabilityFilters[filterKey]
   const filters = [['', 'All'], ['available', 'Available'], ['occupied', 'Occupied'], ['reserved', 'Reserved'], ['checkout', 'Checkout due']]
   const shortcuts = filters.map(([key, label]) => {
     const params = new URLSearchParams()
     if (date !== today) params.set('date', date)
+    if (propertyId) params.set('property', propertyId)
     if (key) params.set('status', key)
     const path = '/properties' + (params.size ? '?' + params : '')
     return '<a' + (key === filterKey ? ' aria-current="true"' : '') + ' href="' + path.replaceAll('&', '&amp;') + '">' + label + '</a>'
   }).join('')
+  const selector = properties.map(property => '<option value="' + property.id + '"' +
+    (property.id === propertyId ? ' selected' : '') + '>' + escapeHtml(property.name) + '</option>').join('')
+  const unpaid = propertyId ? '<a class="secondary" href="/people?property=' + propertyId +
+    '&amp;rent=unpaid&amp;month=' + date.slice(0, 7) + '">Unpaid rent</a>' : ''
   const availability = date ? `<section class="screen-toolbar" aria-label="Availability">
     <div class="screen-tools"><a class="primary" href="#add-property">Add property</a>
     <details class="date-picker"><summary>${date === today ? 'Today' : date}</summary>
     <form method="get" action="/properties"><label>Availability date <input type="date" name="date" value="${date}" required></label>
-    ${filterKey ? '<input type="hidden" name="status" value="' + filterKey + '">' : ''}
+    ${filterKey ? '<input type="hidden" name="status" value="' + filterKey + '">' : ''}${propertyId ? '<input type="hidden" name="property" value="' + propertyId + '">' : ''}
     <button class="primary">Show availability</button></form></details></div>
-    <div class="filter-links" aria-label="Filter spaces by status">${shortcuts}</div></section>` : ''
-  const cards = properties.map(property => {
+    <form class="property-filter" method="get" action="/properties">
+      <input type="hidden" name="date" value="${date}">
+      ${filterKey ? '<input type="hidden" name="status" value="' + filterKey + '">' : ''}
+      <label>Property or hostel <select name="property"><option value="">All properties</option>${selector}</select></label>
+      <button class="primary">Apply property</button>
+    </form>
+    <div class="filter-links" aria-label="Filter spaces by status">${shortcuts}${unpaid}</div></section>` : ''
+  const cards = properties.filter(property => !propertyId || property.id === propertyId).map(property => {
     const hostel = property.type === 'hostel'
     const flat = property.tracking === 'flat'
     const noun = flat ? 'flat' : hostel ? 'room' : 'unit'
