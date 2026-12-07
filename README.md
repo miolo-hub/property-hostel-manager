@@ -25,7 +25,7 @@ See the [requirements](docs/PRD.md), [agent instructions](AGENTS.md) and [Linear
 
 ## Run on Railway
 
-Deploy the repository using its Dockerfile. Attach a persistent volume at /data and keep one running replica for the SQLite database. Set APP_OWNER_PASSWORD to a unique random value of at least 24 characters. APP_OWNER_USERNAME defaults to owner. Railway supplies PORT and RAILWAY_VOLUME_MOUNT_PATH. The application refuses Railway startup until the storage and password are configured. After deployment succeeds, generate a Railway HTTPS domain. The health endpoint is /healthz. App pages and exports require the owner credentials.
+Deploy the repository using its Dockerfile. Attach a persistent volume at /data and keep one running replica for the SQLite database. Set APP_OWNER_PASSWORD to a unique random value of at least 8 characters. APP_OWNER_USERNAME defaults to owner. Railway supplies PORT and RAILWAY_VOLUME_MOUNT_PATH. The application refuses Railway startup until the storage and password are configured. After deployment succeeds, generate a Railway HTTPS domain. The health endpoint is /healthz. App pages and exports require the owner credentials.
 
 ## Android APK
 

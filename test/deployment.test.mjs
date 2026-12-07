@@ -7,14 +7,17 @@ test('hosted mode requires a volume and owner credentials', () => {
   const env = { RAILWAY_ENVIRONMENT_ID: 'production', PORT: '8080' }
   assert.throws(() => deploymentConfig(env), /volume/i)
   assert.throws(() => deploymentConfig({ ...env, RAILWAY_VOLUME_MOUNT_PATH: '/data' }), /password/i)
-  const config = deploymentConfig({ ...env, RAILWAY_VOLUME_MOUNT_PATH: '/data', APP_OWNER_PASSWORD: 'test-only-password-of-adequate-length' })
+  const config = deploymentConfig({ ...env, RAILWAY_VOLUME_MOUNT_PATH: '/data', APP_OWNER_PASSWORD: 'aB8!f2Qz' })
+  assert.throws(() => deploymentConfig({
+    ...env, RAILWAY_VOLUME_MOUNT_PATH: '/data', APP_OWNER_PASSWORD: 'short77',
+  }), /password/i)
   assert.equal(config.host, '0.0.0.0')
   assert.equal(config.port, 8080)
   assert.match(config.filename, /data[\\/]property-manager.sqlite$/)
 })
 
 test('health is public and owner records and writes require authentication', async t => {
-  const auth = { username: 'owner', password: 'test-only-password-of-adequate-length' }
+  const auth = { username: 'owner', password: 'aB8!f2Qz' }
   const server = createApp({ auth })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
