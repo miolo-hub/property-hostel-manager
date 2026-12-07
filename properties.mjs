@@ -39,22 +39,30 @@ function makeBeds(bedCount) {
   return Array.from({ length: count }, (_, index) => 'Bed ' + (index + 1))
 }
 
-function status(occupied, spaceId, bedNumber, areaId) {
-  return occupied.has(locationKey(spaceId, bedNumber, areaId)) ? 'Occupied' : 'Vacant'
+export const availabilityFilters = { available: 'Vacant', occupied: 'Occupied', reserved: 'Reserved', checkout: 'Checkout due' }
+
+function status(states, spaceId, bedNumber, areaId) {
+  return states.get(locationKey(spaceId, bedNumber, areaId)) ?? 'Vacant'
 }
 
-function renderBeds(beds, occupied, spaceId, areaId) {
-  return '<ul>' + beds.map((bed, index) =>
-    '<li>' + bed + ' · ' + status(occupied, spaceId, index + 1, areaId) + '</li>'
-  ).join('') + '</ul>'
+function renderBeds(beds, states, spaceId, areaId, filter) {
+  const rows = beds.map((bed, index) => {
+    const current = status(states, spaceId, index + 1, areaId)
+    return filter && current !== filter ? '' : '<li>' + bed + ' · ' + current + '</li>'
+  }).join('')
+  return rows ? '<ul>' + rows + '</ul>' : ''
 }
-function renderAreas(property, flat, occupied) {
+
+function renderAreas(property, flat, states, filter) {
   const groups = flat.areas.map(area => {
-    const count = area.beds.filter((_, index) => !occupied.has(locationKey(flat.id, index + 1, area.id))).length
+    const beds = renderBeds(area.beds, states, flat.id, area.id, filter)
+    if (!beds) return ''
+    const count = area.beds.filter((_, index) => status(states, flat.id, index + 1, area.id) === 'Vacant').length
     return `<section class="flat-area">
     <h3>${escapeHtml(area.name)} <small>${count} / ${area.beds.length} vacant</small></h3>
-    ${renderBeds(area.beds, occupied, flat.id, area.id)}</section>`
+    ${beds}</section>`
   }).join('')
+  if (filter) return groups
   return `${groups || '<p>No areas yet.</p>'}
     <details><summary>Add an area</summary><form method="post" action="/properties/${property.id}/spaces/${flat.id}/areas">
     <label>Area name <input name="name" placeholder="Hall, Bedroom 1 or Kitchen" required maxlength="100"></label>
@@ -62,18 +70,35 @@ function renderAreas(property, flat, occupied) {
     <button class="primary">Save area</button></form></details>`
 }
 
-export function renderProperties(properties, message = '', occupied = new Set()) {
+function renderSpace(property, space, states, filter) {
+  let detail
+  if (property.tracking === 'flat') detail = renderAreas(property, space, states, filter)
+  else if (space.beds.length) detail = renderBeds(space.beds, states, space.id, undefined, filter)
+  else {
+    const current = status(states, space.id)
+    detail = filter && current !== filter ? '' : ' · ' + current
+  }
+  if (!detail) return ''
+  return '<li><strong>' + escapeHtml(space.name) + '</strong>' +
+    (space.floor ? ' · ' + escapeHtml(space.floor) : '') + detail + '</li>'
+}
+
+export function renderProperties(properties, message = '', states = new Map(), date = '', filterKey = '') {
+  const filter = availabilityFilters[filterKey]
+  const filters = Object.entries(availabilityFilters).map(([key, label]) =>
+    '<option value="' + key + '"' + (key === filterKey ? ' selected' : '') + '>' + (key === 'available' ? 'Available' : label) + '</option>'
+  ).join('')
+  const availability = date ? `<section class="empty"><h2>Availability</h2>
+    <form method="get" action="/properties"><label>Availability date <input type="date" name="date" value="${date}" required></label>
+    <label>Status <select name="status"><option value="">All statuses</option>${filters}</select></label>
+    <button class="primary">Show availability</button></form></section>` : ''
   const cards = properties.map(property => {
     const hostel = property.type === 'hostel'
     const flat = property.tracking === 'flat'
     const noun = flat ? 'flat' : hostel ? 'room' : 'unit'
     const title = noun[0].toUpperCase() + noun.slice(1)
-    const spaces = property.spaces.map(space =>
-      '<li><strong>' + escapeHtml(space.name) + '</strong>' +
-      (space.floor ? ' · ' + escapeHtml(space.floor) : '') +
-      (flat ? renderAreas(property, space, occupied) : space.beds.length ? renderBeds(space.beds, occupied, space.id) : ' · ' + status(occupied, space.id)) +
-      '</li>'
-    ).join('')
+    const spaces = property.spaces.map(space => renderSpace(property, space, states, filter)).join('')
+    if (filter && !spaces) return ''
     return `<section class="empty"><h2>${escapeHtml(property.name)}</h2>
     <p>${propertyTypes[property.type]}${property.address ? ' · ' + escapeHtml(property.address) : ''}</p>
     ${property.notes ? '<p>' + escapeHtml(property.notes) + '</p>' : ''}
@@ -86,7 +111,7 @@ export function renderProperties(properties, message = '', occupied = new Set())
   }).join('')
   const options = Object.entries(propertyTypes).map(([type, label]) => '<option value="' + type + '">' + label + '</option>').join('')
   return `${message ? '<p role="alert">' + escapeHtml(message) + '</p>' : ''}
-  <section class="empty" id="add-property"><h2>Add property</h2>
+  ${availability}<section class="empty" id="add-property"><h2>Add property</h2>
   <form method="post" action="/properties">
     <label>Property name <input name="name" required maxlength="100"></label>
     <label>Property type <select name="type">${options}</select></label>
@@ -94,5 +119,5 @@ export function renderProperties(properties, message = '', occupied = new Set())
     <label>Address (optional) <input name="address" maxlength="300"></label>
     <label>Notes (optional) <textarea name="notes" maxlength="1000"></textarea></label>
     <button class="primary">Save property</button>
-  </form></section>${cards}`
+  </form></section>${cards || (filter ? '<p>No spaces match this status.</p>' : '')}`
 }

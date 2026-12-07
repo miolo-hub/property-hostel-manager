@@ -16,7 +16,7 @@ This is a standalone mobile-friendly owner app. Read docs/PRD.md and check Linea
 - Write exact-amount tests for partial payments, advance allocation, deposits and reports. Test persistence and concurrent conflict handling when adding writes.
 
 ## Current implementation
-MIO-169 adds the dependency-free Node web foundation, five-section navigation, Home empty state, and HTTP smoke tests. MIO-170 adds property, unit, room and bed setup with local SQLite storage. Bookings and selected-date occupancy are implemented in the tenant and stay issues. MIO-176 adds Hostel → Flat → Area → Bed alongside the two individual-room tracking modes. MIO-171 adds monthly tenants, rent due schedules, advances, payment allocations and occupancy. Future bookings must reuse locationKey for flats and check conflicts with monthly tenancies. See Linear for live status.
+MIO-169 adds the dependency-free Node web foundation, five-section navigation, Home empty state, and HTTP smoke tests. MIO-170 adds property, unit, room and bed setup with local SQLite storage. Bookings and selected-date occupancy are implemented in the tenant and stay issues. MIO-176 adds Hostel → Flat → Area → Bed alongside the two individual-room tracking modes. MIO-171 adds monthly tenants, rent due schedules, advances, payment allocations and occupancy. MIO-172 adds dated daily and monthly hostel stays, selected-date availability, overlap checks across reservations and tenancies, and checkout settlement. Bookings use locationKey for whole rooms, room beds and flat-area beds. See Linear for live status.
 
 ## Commands
 - npm start to serve locally at http://127.0.0.1:3000

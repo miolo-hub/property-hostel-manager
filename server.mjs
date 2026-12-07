@@ -2,11 +2,16 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createStore } from './store.mjs'
-import { availableLocations, dayInIndia, parsePaise, paymentInput, tenantInput, validMonth } from './rent.mjs'
+import { availableLocations, dayInIndia, parsePaise, paymentInput, tenantInput, validDate, validMonth } from './rent.mjs'
 import { renderPeople, renderTenant } from './people.mjs'
-import { newArea, newProperty, newSpace, renderProperties } from './properties.mjs'
+import { stayInput, stayStatus } from './stays.mjs'
+import { renderStay, renderStays } from './stay-views.mjs'
+import { availabilityFilters, newArea, newProperty, newSpace, renderProperties } from './properties.mjs'
 
 const css = readFileSync(new URL('./app.css', import.meta.url))
+const browserScripts = new Map(['stay-preview.mjs', 'stays.mjs', 'rent.mjs'].map(name =>
+  ['/' + name, readFileSync(new URL('./' + name, import.meta.url))]
+))
 const sections = [
   ['/', 'Home', 'Portfolio overview'],
   ['/properties', 'Properties', 'Buildings, godowns and paying guest hostels will appear here.'],
@@ -58,7 +63,7 @@ function peopleResponse(store, path, query, today, fields) {
     try {
       if (!locations.some(location => location.key === fields.location)) throw new Error('Choose an existing unit, room or bed.')
       const tenantId = store.rent.add(fields.location, tenantInput(fields, today))
-      if (!tenantId) return index('This space already has a monthly tenant.', 409)
+      if (!tenantId) return index('This space already has a monthly tenant or a conflicting hostel reservation.', 409)
       return { redirect: '/people/' + tenantId }
     } catch (error) {
       return index(error.message, 400)
@@ -84,6 +89,61 @@ function peopleResponse(store, path, query, today, fields) {
   }
 }
 
+function stayResponse(store, path, today, fields) {
+  const locations = availableLocations(store.list().filter(property => property.type === 'hostel'))
+  const index = (message, status = 200, alternatives = []) =>
+    ({ status, html: renderStays(store.stays.list(), locations, fields, message, alternatives) })
+  if (path === '/people/stays') {
+    if (!fields) return index()
+    try {
+      const stay = stayInput(fields)
+      if (!locations.some(location => location.key === stay.location)) throw new Error('Choose an existing hostel room or bed.')
+      if (stay.checkOut.slice(0, 10) < today) throw new Error('Checkout must be today or later.')
+      const id = store.stays.add(stay)
+      if (id) return { redirect: '/people/stays/' + id }
+      const alternatives = locations.filter(location => !store.stays.blocked(location.key, stay.checkIn, stay.checkOut))
+      const message = 'This space is occupied or reserved for those dates.' + (alternatives.length ? '' : ' No other spaces are available.')
+      return index(message, 409, alternatives)
+    } catch (error) {
+      return index(error.message, 400)
+    }
+  }
+  const [, rawId, action] = /^\/people\/stays\/(\d+)(?:\/(check-in|check-out|extend))?$/.exec(path)
+  const id = Number(rawId)
+  const stay = store.stays.profile(id)
+  if (!stay || Boolean(action) !== Boolean(fields)) return { status: 404 }
+  const location = locations.find(item => item.key === stay.location)?.label ?? 'Space unavailable'
+  const profile = (message, status = 200) => ({ status, html: renderStay(stay, location, message) })
+  if (!fields) return profile()
+  try {
+    if (action === 'check-in') store.stays.checkIn(id, today)
+    if (action === 'check-out') store.stays.checkOut(id, today, {
+      received: parsePaise(fields.received || '0'), extra: parsePaise(fields.extra || '0'),
+      refund: parsePaise(fields.refund || '0'), deduction: parsePaise(fields.deduction || '0'),
+      reason: (fields.reason ?? '').trim(),
+    })
+    if (action === 'extend' && !store.stays.extend(id, fields.checkOut ?? '', today)) {
+      return profile('This room or bed has another booking during the extension.', 409)
+    }
+    return { redirect: '/people/stays/' + id }
+  } catch (error) {
+    return profile(error.message, 400)
+  }
+}
+
+function spaceStates(store, date, today) {
+  const states = new Map()
+  const priority = { Reserved: 1, 'Checkout due': 2, Occupied: 3 }
+  for (const stay of store.stays.list()) {
+    const status = stayStatus(stay, date, today)
+    if (status && priority[status] > (priority[states.get(stay.location)] ?? 0)) states.set(stay.location, status)
+  }
+  for (const tenant of store.rent.list()) {
+    if (tenant.moveIn <= date && (!tenant.movedOut || tenant.movedOut > date)) states.set(tenant.location, 'Occupied')
+  }
+  return states
+}
+
 function sendPeople(response, result, head = false) {
   if (result.redirect) {
     response.writeHead(303, { Location: result.redirect }).end()
@@ -103,11 +163,12 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
     const [path, queryString] = request.url.split('?')
     const query = new URLSearchParams(queryString)
     const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent))?)?$/.test(path)
+    const stayPath = /^\/people\/stays(?:\/\d+(?:\/(?:check-in|check-out|extend))?)?$/.test(path)
     const page = sections.find(([href]) => href === path)
     const spacePath = /^\/properties\/(\d+)\/spaces$/.exec(path)
     const areaPath = /^\/properties\/(\d+)\/spaces\/(\d+)\/areas$/.exec(path)
     const propertyPath = spacePath || areaPath
-    if (method === 'POST' && (path === '/properties' || propertyPath || peoplePath)) {
+    if (method === 'POST' && (path === '/properties' || propertyPath || peoplePath || stayPath)) {
       const { origin, host } = request.headers
       if (origin && origin !== 'http://' + host && origin !== 'https://' + host) {
         respond(response, 403, 'text/plain', 'Form origin does not match this app')
@@ -143,6 +204,10 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
           sendPeople(response, peopleResponse(store, path, query, today(), fields))
           return
         }
+        if (stayPath) {
+          sendPeople(response, stayResponse(store, path, today(), fields))
+          return
+        }
         let record
         try {
           record = areaPath ? newArea(fields) : property ? newSpace(property, fields) : newProperty(fields)
@@ -172,17 +237,29 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
       sendPeople(response, peopleResponse(store, path, query, today()), method === 'HEAD')
       return
     }
+    if (stayPath) {
+      sendPeople(response, stayResponse(store, path, today()), method === 'HEAD')
+      return
+    }
+    const script = browserScripts.get(path)
+    if (script) {
+      respond(response, 200, 'text/javascript', method === 'HEAD' ? undefined : script)
+      return
+    }
     const stylesheet = path === '/app.css'
     const status = page || stylesheet ? 200 : 404
     const type = stylesheet ? 'text/css' : page ? 'text/html' : 'text/plain'
     const properties = ['/', '/properties'].includes(path) && method === 'GET' ? store.list() : []
-    const date = today()
-    const occupied = properties.length ? new Set(store.rent.list()
-      .filter(tenant => tenant.moveIn <= date && (!tenant.movedOut || tenant.movedOut > date))
-      .map(tenant => tenant.location)) : new Set()
-    const vacancies = availableLocations(properties).filter(location => !occupied.has(location.key)).length
-    const pageContent = path === '/properties' ? renderProperties(properties, '', occupied) : undefined
-    const content = stylesheet ? css : page ? render(page, pageContent, vacancies, occupied.size) : 'Page not found'
+    const currentDate = today()
+    const requested = query.get('date') ?? ''
+    const date = path === '/properties' && validDate(requested) ? requested : currentDate
+    const filter = query.get('status') ?? ''
+    const states = properties.length ? spaceStates(store, date, currentDate) : new Map()
+    const vacancies = availableLocations(properties).filter(location => !states.has(location.key)).length
+    const occupiedCount = [...states.values()].filter(value => value !== 'Reserved').length
+    const pageContent = path === '/properties' ? renderProperties(properties, '', states, date,
+      Object.hasOwn(availabilityFilters, filter) ? filter : '') : undefined
+    const content = stylesheet ? css : page ? render(page, pageContent, vacancies, occupiedCount) : 'Page not found'
     respond(response, status, type, method === 'HEAD' ? undefined : content)
   })
   server.once('close', store.close)

@@ -1,4 +1,5 @@
 import { rentForMonth } from './rent.mjs'
+import { transaction } from './db-transaction.mjs'
 
 export function createRentStore(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS monthly_tenants (
@@ -31,17 +32,6 @@ export function createRentStore(db) {
   const anyPaidFrom = db.prepare(`SELECT 1 FROM rent_allocations a JOIN rent_payments p ON p.id = a.payment_id
     WHERE p.tenant_id = ? AND a.month >= ? LIMIT 1`)
   const decode = row => ({ ...JSON.parse(row.data), id: row.id, location: row.location, movedOut: row.moved_out })
-  function transaction(operation) {
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      const result = operation()
-      db.exec('COMMIT')
-      return result
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
-  }
   function recordPayment(id, payment) {
     const schedule = terms.all(id)
     for (const { month, amount } of payment.allocations) {
@@ -58,7 +48,9 @@ export function createRentStore(db) {
       return row && { ...decode(row), terms: terms.all(id), payments: payments.all(id) }
     },
     add(location, { rent, advance, ...record }) {
-      return transaction(() => {
+      return transaction(db, () => {
+        const booking = db.prepare("SELECT 1 FROM hostel_stays WHERE location = ? AND state != 'closed' AND check_out > ? LIMIT 1")
+        if (booking.get(location, record.moveIn + 'T00:00')) return null
         const change = addTenant.run(location, JSON.stringify(record))
         if (!change.changes) return null
         const id = change.lastInsertRowid
@@ -67,9 +59,9 @@ export function createRentStore(db) {
         return id
       })
     },
-    pay: (id, payment) => transaction(() => recordPayment(id, payment)),
+    pay: (id, payment) => transaction(db, () => recordPayment(id, payment)),
     revise(id, month, rent, currentMonth) {
-      return transaction(() => {
+      return transaction(db, () => {
         const schedule = terms.all(id)
         if (month <= currentMonth || month <= schedule.at(-1).month || anyPaidFrom.get(id, month)) {
           throw new Error('Choose a later month with no payments already recorded for it or subsequent months.')
