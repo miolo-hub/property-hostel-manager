@@ -144,3 +144,38 @@ test('a flat bed keeps its own occupancy and accepts move-in advance rent', asyn
   assert.match(properties, /Hall <small>1 \/ 2 vacant<\/small>[\s\S]*?Bed 1 · Occupied<\/li><li>Bed 2 · Vacant/)
   assert.match(properties, /Bedroom 1 <small>3 \/ 3 vacant<\/small>/)
 })
+
+test('hostel stays reserve a particular flat bed and prevent overlaps', async () => {
+  const post = (path, fields) => fetch(base + path, { method: 'POST', redirect: 'manual', body: new URLSearchParams(fields) })
+  const options = await (await fetch(base + '/people/stays')).text()
+  const [, bed] = options.match(/value="([^"]+)">Apartment PG · 101 · Hall · Bed 2<\/option>/)
+  const booking = {
+    name: 'Maya', phone: '9000000000', location: bed, checkIn: '2026-12-07T14:00',
+    checkOut: '2026-12-08T11:00', stayType: 'daily', rate: '700', received: '200', deposit: '500',
+  }
+  const reservation = await post('/people/stays', booking)
+  assert.equal(reservation.status, 303)
+  const path = reservation.headers.get('location')
+  assert.match(await (await fetch(base + path)).text(), /₹700[\s\S]*Still due ₹500/)
+  const after = await post('/people/stays', { ...booking, name: 'Later guest', checkIn: '2026-12-08T11:00', checkOut: '2026-12-09T10:00' })
+  assert.equal(after.status, 303)
+  assert.equal((await post(path + '/extend', { checkOut: '2026-12-08T11:01' })).status, 409)
+  assert.equal((await post(path + '/extend', { checkOut: '2026-12-08T11:00' })).status, 400)
+  const occupiedBed = bed.slice(0, -1) + '1'
+  assert.equal((await post('/people/stays', { ...booking, location: occupiedBed })).status, 409)
+  assert.equal((await post('/people', {
+    name: 'Future monthly tenant', phone: '9000000001', location: bed, moveIn: '2026-12-08', rent: '5000', dueDay: '5',
+  })).status, 409)
+  const conflict = await post('/people/stays', { ...booking, name: 'Other guest' })
+  assert.equal(conflict.status, 409)
+  assert.match(await conflict.text(), /Available spaces[\s\S]*Bedroom 1/)
+  const availability = await (await fetch(base + '/properties?date=2026-12-07&status=reserved')).text()
+  assert.match(availability, /Hall[\s\S]*Bed 2 · Reserved/)
+  assert.doesNotMatch(availability, /Bed 1 · Occupied/)
+  assert.match(await (await fetch(base + '/properties?date=2026-12-08&status=checkout')).text(), /Bed 2 · Checkout due/)
+  assert.equal((await post(path + '/check-in', {})).status, 303)
+  assert.match(await (await fetch(base + '/properties?date=2026-12-07')).text(), /Bed 2 · Occupied/)
+  assert.equal((await post(path + '/check-out', { received: '500' })).status, 303)
+  assert.match(await (await fetch(base + path)).text(), /Checked out[\s\S]*Still due ₹0/)
+  assert.match(await (await fetch(base + '/properties?date=2026-12-07')).text(), /Bed 2 · Vacant/)
+})

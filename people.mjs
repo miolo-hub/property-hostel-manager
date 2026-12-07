@@ -33,7 +33,7 @@ export function renderPeople(tenants, locations, today, message) {
     <label>Advance payment method <select name="advanceMethod">${methodOptions}</select></label>
     </details><button class="primary">Save tenant</button>
   </form>` : '<p>Add a vacant unit, room or bed in <a href="/properties">Properties</a> first.</p>'
-  return `${alert(message)}<section class="empty"><h2>Add monthly tenant or guest</h2>${form}</section>
+  return `${alert(message)}<p><a class="primary" href="/people/stays">Hostel stays</a></p><section class="empty"><h2>Add monthly tenant or guest</h2>${form}</section>
     <section class="empty"><h2>Tenants and guests</h2>${list ? '<ul>' + list + '</ul>' : '<p>No tenants or monthly guests yet.</p>'}</section>`
 }
 
