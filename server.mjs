@@ -229,7 +229,8 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth } = 
   const canRead = authorizedOwner(auth)
   const server = createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store')
-    response.setHeader('Referrer-Policy', 'no-referrer')
+    // Preserve the origin of same-origin form posts without sending referrers to other sites.
+    response.setHeader('Referrer-Policy', 'same-origin')
     response.setHeader('Content-Security-Policy', "frame-ancestors 'none'")
     const method = request.method
     const [path, queryString] = request.url.split('?')
