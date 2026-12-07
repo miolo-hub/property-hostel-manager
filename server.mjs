@@ -2,7 +2,9 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createStore } from './store.mjs'
-import { newArea, newProperty, newSpace, renderProperties, vacantPlaces } from './properties.mjs'
+import { availableLocations, dayInIndia, parsePaise, paymentInput, tenantInput, validMonth } from './rent.mjs'
+import { renderPeople, renderTenant } from './people.mjs'
+import { newArea, newProperty, newSpace, renderProperties } from './properties.mjs'
 
 const css = readFileSync(new URL('./app.css', import.meta.url))
 const sections = [
@@ -13,7 +15,7 @@ const sections = [
   ['/reports', 'Reports', 'Monthly summaries will appear here.'],
 ]
 
-function render(page, content, vacancies = 0) {
+function render(page, content, vacancies = 0, occupiedCount = 0) {
   const [path, label, description] = page
   const nav = sections.map(([href, name]) =>
     '<a href="' + href + '"' + (href === path ? ' aria-current="page"' : '') + '>' + name + '</a>'
@@ -22,7 +24,7 @@ function render(page, content, vacancies = 0) {
     <article><h2>Collected this month</h2><strong>₹0</strong></article>
     <article><h2>Still to collect</h2><strong>₹0</strong></article>
     <article><h2>Expenses this month</h2><strong>₹0</strong></article>
-    <article><h2>Occupied / vacant units</h2><strong>0 / ${vacancies}</strong></article>
+    <article><h2>Occupied / vacant units</h2><strong>${occupiedCount} / ${vacancies}</strong></article>
   </section>
   <section class="empty"><h2>Add your first property</h2><p>Start with a rental building, godown or PG hostel.</p>
   <a class="primary" href="/properties#add-property">Go to Properties</a></section>
@@ -44,16 +46,68 @@ function respond(response, status, type, body) {
   }).end(body)
 }
 
-export function createApp({ filename = ':memory:' } = {}) {
+function peopleResponse(store, path, query, today, fields) {
+  const currentMonth = today.slice(0, 7)
+  const rawMonth = query.get('month') ?? ''
+  let month = validMonth(rawMonth) ? rawMonth : currentMonth
+  const route = /^\/people\/(\d+)(?:\/(payments|rent))?$/.exec(path)
+  const locations = availableLocations(store.list())
+  const index = (message, status = 200) => ({ status, html: renderPeople(store.rent.list(), locations, today, message) })
+  if (path === '/people') {
+    if (!fields) return index()
+    try {
+      if (!locations.some(location => location.key === fields.location)) throw new Error('Choose an existing unit, room or bed.')
+      const tenantId = store.rent.add(fields.location, tenantInput(fields, today))
+      if (!tenantId) return index('This space already has a monthly tenant.', 409)
+      return { redirect: '/people/' + tenantId }
+    } catch (error) {
+      return index(error.message, 400)
+    }
+  }
+  const id = Number(route[1])
+  const tenant = store.rent.profile(id)
+  if (!tenant || Boolean(route[2]) !== Boolean(fields)) return { status: 404 }
+  const label = locations.find(location => location.key === tenant.location)?.label
+  if (fields && validMonth(fields.month)) month = fields.month
+  const profile = (message, status = 200) => ({ status, html: renderTenant(tenant, label, month, today, message) })
+  if (!fields) return profile()
+  try {
+    if (route[2] === 'payments') store.rent.pay(id, paymentInput(fields, today))
+    else {
+      const rent = parsePaise(fields.rent)
+      if (!validMonth(fields.month) || !rent) throw new Error('Enter a future month and a positive rent amount.')
+      store.rent.revise(id, fields.month, rent, currentMonth)
+    }
+    return { redirect: '/people/' + id + '?month=' + month }
+  } catch (error) {
+    return profile(error.message, 400)
+  }
+}
+
+function sendPeople(response, result, head = false) {
+  if (result.redirect) {
+    response.writeHead(303, { Location: result.redirect }).end()
+    return
+  }
+  if (!result.html) {
+    respond(response, result.status, 'text/plain', head ? undefined : 'Tenant not found')
+    return
+  }
+  respond(response, result.status, 'text/html', head ? undefined : render(sections[2], result.html))
+}
+
+export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
   const store = createStore(filename)
   const server = createServer(async (request, response) => {
     const method = request.method
-    const path = request.url.split('?')[0]
+    const [path, queryString] = request.url.split('?')
+    const query = new URLSearchParams(queryString)
+    const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent))?)?$/.test(path)
     const page = sections.find(([href]) => href === path)
     const spacePath = /^\/properties\/(\d+)\/spaces$/.exec(path)
     const areaPath = /^\/properties\/(\d+)\/spaces\/(\d+)\/areas$/.exec(path)
     const propertyPath = spacePath || areaPath
-    if (method === 'POST' && (path === '/properties' || propertyPath)) {
+    if (method === 'POST' && (path === '/properties' || propertyPath || peoplePath)) {
       const { origin, host } = request.headers
       if (origin && origin !== 'http://' + host && origin !== 'https://' + host) {
         respond(response, 403, 'text/plain', 'Form origin does not match this app')
@@ -85,6 +139,10 @@ export function createApp({ filename = ':memory:' } = {}) {
           return
         }
         const fields = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()))
+        if (peoplePath) {
+          sendPeople(response, peopleResponse(store, path, query, today(), fields))
+          return
+        }
         let record
         try {
           record = areaPath ? newArea(fields) : property ? newSpace(property, fields) : newProperty(fields)
@@ -110,14 +168,21 @@ export function createApp({ filename = ':memory:' } = {}) {
       response.writeHead(405, { Allow: path === '/properties' || propertyPath ? 'GET, HEAD, POST' : 'GET, HEAD' }).end()
       return
     }
+    if (peoplePath) {
+      sendPeople(response, peopleResponse(store, path, query, today()), method === 'HEAD')
+      return
+    }
     const stylesheet = path === '/app.css'
     const status = page || stylesheet ? 200 : 404
     const type = stylesheet ? 'text/css' : page ? 'text/html' : 'text/plain'
     const properties = ['/', '/properties'].includes(path) && method === 'GET' ? store.list() : []
-    const vacancies = properties.reduce((total, property) =>
-      total + property.spaces.reduce((count, space) => count + vacantPlaces(property, space), 0), 0)
-    const pageContent = path === '/properties' ? renderProperties(properties) : undefined
-    const content = stylesheet ? css : page ? render(page, pageContent, vacancies) : 'Page not found'
+    const date = today()
+    const occupied = properties.length ? new Set(store.rent.list()
+      .filter(tenant => tenant.moveIn <= date && (!tenant.movedOut || tenant.movedOut > date))
+      .map(tenant => tenant.location)) : new Set()
+    const vacancies = availableLocations(properties).filter(location => !occupied.has(location.key)).length
+    const pageContent = path === '/properties' ? renderProperties(properties, '', occupied) : undefined
+    const content = stylesheet ? css : page ? render(page, pageContent, vacancies, occupied.size) : 'Page not found'
     respond(response, status, type, method === 'HEAD' ? undefined : content)
   })
   server.once('close', store.close)

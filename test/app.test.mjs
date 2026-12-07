@@ -4,7 +4,7 @@ import { createApp } from '../server.mjs'
 
 let server, base
 before(async () => {
-  server = createApp()
+  server = createApp({ today: () => '2026-12-07' })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   base = 'http://127.0.0.1:' + server.address().port
 })
@@ -86,4 +86,61 @@ test('a hostel flat groups beds and vacancies by named area', async () => {
   assert.match(propertyHtml, /2 \/ 2 vacant/)
   assert.match(propertyHtml, /3 \/ 3 vacant/)
   assert.match(await (await fetch(base)).text(), /0 \/ 9<\/strong>/)
+})
+
+test('monthly tenant and payment forms enforce occupancy and preserve allocations', async () => {
+  const post = (path, fields) => fetch(base + path, {
+    method: 'POST', redirect: 'manual', body: new URLSearchParams(fields),
+  })
+  assert.equal((await post('/properties', { name: 'Monthly Building', type: 'building' })).status, 303)
+  const propertyPage = await (await fetch(base + '/properties')).text()
+  const [, propertyPath] = propertyPage.match(/Monthly Building[\s\S]*?action="(\/properties\/\d+\/spaces)"/)
+  assert.equal((await post(propertyPath, { name: 'House 201' })).status, 303)
+  const people = await (await fetch(base + '/people')).text()
+  const [, location] = people.match(/value="([^"]+)">Monthly Building · House 201<\/option>/)
+  const tenant = { name: 'Ravi', phone: '9876543210', location, moveIn: '2026-11-15', rent: '8000', dueDay: '5', deposit: '12000' }
+  const created = await post('/people', tenant)
+  assert.equal(created.status, 303)
+  assert.equal((await post('/people', { ...tenant, name: 'Anu' })).status, 409)
+  const pagePath = created.headers.get('location')
+  const payment = { date: '2026-11-20', method: 'upi', month: '2026-11', amount: '3000' }
+  assert.equal((await post(pagePath + '/payments', payment)).status, 303)
+  const partial = await (await fetch(base + pagePath + '?month=2026-11')).text()
+  assert.match(partial, /Paid ₹3,000 · Still due ₹5,000/)
+  assert.equal((await post(pagePath + '/payments', { ...payment, amount: '5000', secondMonth: '2026-12', secondAmount: '8001' })).status, 400)
+  assert.match(await (await fetch(base + pagePath + '?month=2026-11')).text(), /Still due ₹5,000/)
+  assert.equal((await post(pagePath + '/payments', { ...payment, amount: '5000', secondMonth: '2026-12', secondAmount: '8000' })).status, 303)
+  assert.equal((await post(pagePath + '/payments', { ...payment, amount: '1' })).status, 400)
+  const profile = await (await fetch(base + pagePath + '?month=2026-12')).text()
+  assert.match(profile, /Paid up/)
+  assert.match(profile, /Refundable deposit[\s\S]*₹12,000/)
+  assert.match(profile, /December 2026[\s\S]*₹8,000/)
+  assert.match(profile, /Rent paid in advance/)
+  assert.doesNotMatch(profile, />Anu</)
+  assert.match(await (await fetch(base + '/properties')).text(), /House 201<\/strong> · Occupied/)
+  assert.match(await (await fetch(base)).text(), /1 \/ 9<\/strong>/)
+  const revisionMonth = '2027-02'
+  assert.equal((await post(pagePath + '/rent', { month: revisionMonth, rent: '9000' })).status, 303)
+  assert.match(await (await fetch(base + pagePath + '?month=' + revisionMonth)).text(), /Rent ₹9,000/)
+  assert.match(await (await fetch(base + pagePath + '?month=2026-11')).text(), /Rent ₹8,000/)
+})
+
+test('a flat bed keeps its own occupancy and accepts move-in advance rent', async () => {
+  const post = (path, fields) => fetch(base + path, {
+    method: 'POST', redirect: 'manual', body: new URLSearchParams(fields),
+  })
+  const people = await (await fetch(base + '/people')).text()
+  const [, location] = people.match(/value="([^"]+)">Apartment PG · 101 · Hall · Bed 1<\/option>/)
+  const record = {
+    name: 'Anu', phone: '9876543210', location, moveIn: '2026-12-07', rent: '5000', dueDay: '31',
+    advanceAmount: '1500.50', advanceMonth: '2027-01', advanceMethod: 'cash',
+  }
+  const created = await post('/people', record)
+  assert.equal(created.status, 303)
+  const profile = await (await fetch(base + created.headers.get('location') + '?month=2027-01')).text()
+  assert.match(profile, /Paid ₹1,500\.5 · Still due ₹3,499\.5/)
+  assert.match(profile, /Rent paid in advance/)
+  const properties = await (await fetch(base + '/properties')).text()
+  assert.match(properties, /Hall <small>1 \/ 2 vacant<\/small>[\s\S]*?Bed 1 · Occupied<\/li><li>Bed 2 · Vacant/)
+  assert.match(properties, /Bedroom 1 <small>3 \/ 3 vacant<\/small>/)
 })
