@@ -1,0 +1,37 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createApp, deploymentConfig } from '../server.mjs'
+
+test('hosted mode requires a volume and owner credentials', () => {
+  const env = { RAILWAY_ENVIRONMENT_ID: 'production', PORT: '8080' }
+  assert.throws(() => deploymentConfig(env), /volume/i)
+  assert.throws(() => deploymentConfig({ ...env, RAILWAY_VOLUME_MOUNT_PATH: '/data' }), /password/i)
+  const config = deploymentConfig({ ...env, RAILWAY_VOLUME_MOUNT_PATH: '/data', APP_OWNER_PASSWORD: 'test-only-password-of-adequate-length' })
+  assert.equal(config.host, '0.0.0.0')
+  assert.equal(config.port, 8080)
+  assert.match(config.filename, /data[\\/]property-manager.sqlite$/)
+})
+
+test('health is public and owner records and writes require authentication', async t => {
+  const auth = { username: 'owner', password: 'test-only-password-of-adequate-length' }
+  const server = createApp({ auth })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const root = 'http://127.0.0.1:' + server.address().port
+  const health = await fetch(root + '/healthz')
+  assert.equal(health.status, 200)
+  assert.equal(await health.text(), 'ok')
+  for (const path of ['/', '/people', '/money', '/reports.csv']) {
+    const response = await fetch(root + path)
+    assert.equal(response.status, 401)
+    assert.match(response.headers.get('www-authenticate'), /^Basic /)
+  }
+  assert.equal((await fetch(root + '/properties', { method: 'POST', body: new URLSearchParams({ name: 'Unauthorized' }) })).status, 401)
+  const authorization = 'Basic ' + Buffer.from(auth.username + ':' + auth.password).toString('base64')
+  const owner = await fetch(root, { headers: { authorization } })
+  assert.equal(owner.status, 200)
+  assert.match(owner.headers.get('cache-control'), /no-store/)
+  assert.match(await owner.text(), /Portfolio overview/)
+})
