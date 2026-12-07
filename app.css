@@ -37,3 +37,11 @@ summary { cursor: pointer; min-height: 44px; padding-block: .6rem; }
 .flat-area h3 { margin: 0 0 .35rem; font-size: 1rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .65rem; }
 .flat-area small { color: var(--green); font-weight: 600; }
 .spaces { padding-inline-start: 1.25rem; }
+
+.money-tabs { display: flex; flex-wrap: wrap; gap: .75rem; }
+.money-tabs a { padding: .6rem .8rem; border-radius: .45rem; color: var(--green); }
+.money-tabs a[aria-current] { background: #d8eee1; font-weight: 700; }
+.money-rows { list-style: none; padding: 0; }
+.money-rows li { border-bottom: 1px solid var(--line); padding-block: .75rem; overflow-wrap: anywhere; }
+.money-rows h3 { margin: 0; font-size: 1rem; }
+.money-rows p { margin: .3rem 0; }

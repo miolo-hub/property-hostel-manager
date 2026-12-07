@@ -17,6 +17,9 @@ export function createRentStore(db, deposits) {
   CREATE TABLE IF NOT EXISTS rent_allocations (
     payment_id INTEGER NOT NULL REFERENCES rent_payments(id), month TEXT NOT NULL, amount INTEGER NOT NULL,
     PRIMARY KEY (payment_id, month)
+  );
+  CREATE TABLE IF NOT EXISTS rent_payment_voids (
+    payment_id INTEGER PRIMARY KEY REFERENCES rent_payments(id), date TEXT NOT NULL, reason TEXT NOT NULL
   );`)
   const tenants = db.prepare('SELECT * FROM monthly_tenants ORDER BY id DESC')
   const tenant = db.prepare('SELECT * FROM monthly_tenants WHERE id = ?')
@@ -27,12 +30,14 @@ export function createRentStore(db, deposits) {
   const addTerm = db.prepare('INSERT INTO rent_terms (tenant_id, month, rent) VALUES (?, ?, ?)')
   const insertPayment = db.prepare('INSERT INTO rent_payments (tenant_id, date, method) VALUES (?, ?, ?)')
   const insertAllocation = db.prepare('INSERT INTO rent_allocations (payment_id, month, amount) VALUES (?, ?, ?)')
-  const payments = db.prepare(`SELECT p.id, p.date, p.method, a.month, a.amount FROM rent_payments p
+  const voidPayment = db.prepare('INSERT INTO rent_payment_voids (payment_id, date, reason) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
+  const findPayment = db.prepare('SELECT id FROM rent_payments WHERE id = ?')
+  const payments = db.prepare(`SELECT p.id, p.date, p.method, a.month, a.amount, v.reason AS voidReason FROM rent_payments p LEFT JOIN rent_payment_voids v ON v.payment_id = p.id
     JOIN rent_allocations a ON a.payment_id = p.id WHERE p.tenant_id = ? ORDER BY p.date DESC, p.id DESC, a.month`)
   const sumForMonth = db.prepare(`SELECT COALESCE(SUM(a.amount), 0) AS total
-    FROM rent_allocations a JOIN rent_payments p ON p.id = a.payment_id WHERE p.tenant_id = ? AND a.month = ?`)
+    FROM rent_allocations a JOIN rent_payments p ON p.id = a.payment_id WHERE p.tenant_id = ? AND a.month = ? AND NOT EXISTS (SELECT 1 FROM rent_payment_voids v WHERE v.payment_id = p.id)`)
   const anyPaidFrom = db.prepare(`SELECT 1 FROM rent_allocations a JOIN rent_payments p ON p.id = a.payment_id
-    WHERE p.tenant_id = ? AND a.month >= ? LIMIT 1`)
+    WHERE p.tenant_id = ? AND a.month >= ? AND NOT EXISTS (SELECT 1 FROM rent_payment_voids v WHERE v.payment_id = p.id) LIMIT 1`)
   const decode = row => ({ ...JSON.parse(row.data), id: row.id, location: row.location, movedOut: row.moved_out })
   function recordPayment(id, payment) {
     const movedOut = tenant.get(id).moved_out
@@ -61,6 +66,11 @@ export function createRentStore(db, deposits) {
         addTerm.run(id, record.moveIn.slice(0, 7), rent)
         if (advance) recordPayment(id, advance)
         return id
+      })
+    },
+    voidPayment(id, date, reason) {
+      return transaction(db, () => {
+        if (!findPayment.get(id) || !voidPayment.run(id, date, reason).changes) throw new Error('This payment is missing or already corrected.')
       })
     },
     pay: (id, payment) => transaction(db, () => recordPayment(id, payment)),

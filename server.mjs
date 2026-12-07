@@ -2,15 +2,17 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createStore } from './store.mjs'
-import { availableLocations, dayInIndia, parsePaise, paymentInput, tenantInput, validDate, validMonth } from './rent.mjs'
+import { availableLocations, dayInIndia, methods, parsePaise, paymentInput, tenantInput, validDate, validMonth } from './rent.mjs'
 import { renderPeople, renderTenant } from './people.mjs'
 import { depositInput } from './deposits.mjs'
+import { buildMoney, correctionReason, expenseInput, expenseTargets } from './money.mjs'
+import { renderMoney } from './money-views.mjs'
 import { stayInput, stayStatus } from './stays.mjs'
 import { renderStay, renderStays } from './stay-views.mjs'
 import { availabilityFilters, newArea, newProperty, newSpace, renderProperties } from './properties.mjs'
 
 const css = readFileSync(new URL('./app.css', import.meta.url))
-const browserScripts = new Map(['stay-preview.mjs', 'stays.mjs', 'rent.mjs'].map(name =>
+const browserScripts = new Map(['stay-preview.mjs', 'stays.mjs', 'rent.mjs', 'money-form.mjs'].map(name =>
   ['/' + name, readFileSync(new URL('./' + name, import.meta.url))]
 ))
 const sections = [
@@ -104,7 +106,7 @@ function stayResponse(store, path, today, fields) {
       const stay = stayInput(fields)
       if (!locations.some(location => location.key === stay.location)) throw new Error('Choose an existing hostel room or bed.')
       if (stay.checkOut.slice(0, 10) < today) throw new Error('Checkout must be today or later.')
-      const id = store.stays.add(stay)
+      const id = store.stays.add({ ...stay, recordedOn: today })
       if (id) return { redirect: '/people/stays/' + id }
       const alternatives = locations.filter(location => !store.stays.blocked(location.key, stay.checkIn, stay.checkOut))
       const message = 'This space is occupied or reserved for those dates.' + (alternatives.length ? '' : ' No other spaces are available.')
@@ -124,6 +126,7 @@ function stayResponse(store, path, today, fields) {
     if (action === 'check-in') store.stays.checkIn(id, today)
     if (action === 'deposit') store.stays.settleDeposit(id, depositInput(fields, today, stay.departed))
     if (action === 'check-out') store.stays.checkOut(id, today, {
+      paymentMethod: Object.hasOwn(methods, fields.paymentMethod) ? fields.paymentMethod : undefined,
       received: parsePaise(fields.received || '0'), extra: parsePaise(fields.extra || '0'),
       ...depositInput({ ...fields, date: today }, today, stay.arrived),
     })
@@ -149,7 +152,38 @@ function spaceStates(store, date, today) {
   return states
 }
 
-function sendPeople(response, result, head = false) {
+function moneyResponse(store, path, query, today, fields) {
+  const properties = store.list()
+  const tab = query.get('tab') === 'received' ? 'received' : 'spent'
+  const index = (message, status = 200) => {
+    const states = new Map()
+    const stateAtDate = date => {
+      if (!states.has(date)) states.set(date, spaceStates(store, date, today))
+      return states.get(date)
+    }
+    const model = buildMoney(store, properties, stateAtDate)
+    return { status, html: renderMoney(properties, model, tab, today, message) }
+  }
+  if (!fields) return path === '/money' ? index() : { status: 404 }
+  try {
+    const rent = /^\/money\/rent\/(\d+)\/correct$/.exec(path)
+    if (rent) {
+      store.rent.voidPayment(Number(rent[1]), today, correctionReason(fields.reason))
+      return { redirect: '/money?tab=received' }
+    }
+    const expense = expenseInput(fields, properties, expenseTargets(properties), today)
+    if (path === '/money/expenses') store.expenses.add(expense)
+    else {
+      const [, id] = /^\/money\/expenses\/(\d+)\/correct$/.exec(path)
+      store.expenses.correct(Number(id), expense, correctionReason(fields.reason), today)
+    }
+    return { redirect: '/money?tab=spent' }
+  } catch (error) {
+    return index(error.message, 400)
+  }
+}
+
+function sendSection(response, result, head = false, section = sections[2]) {
   if (result.redirect) {
     response.writeHead(303, { Location: result.redirect }).end()
     return
@@ -158,7 +192,7 @@ function sendPeople(response, result, head = false) {
     respond(response, result.status, 'text/plain', head ? undefined : 'Tenant not found')
     return
   }
-  respond(response, result.status, 'text/html', head ? undefined : render(sections[2], result.html))
+  respond(response, result.status, 'text/html', head ? undefined : render(section, result.html))
 }
 
 export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
@@ -169,11 +203,12 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
     const query = new URLSearchParams(queryString)
     const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent|move-out|deposit))?)?$/.test(path)
     const stayPath = /^\/people\/stays(?:\/\d+(?:\/(?:check-in|check-out|extend|deposit))?)?$/.test(path)
+    const moneyPath = /^\/money\/(?:expenses(?:\/\d+\/correct)?|rent\/\d+\/correct)$/.test(path)
     const page = sections.find(([href]) => href === path)
     const spacePath = /^\/properties\/(\d+)\/spaces$/.exec(path)
     const areaPath = /^\/properties\/(\d+)\/spaces\/(\d+)\/areas$/.exec(path)
     const propertyPath = spacePath || areaPath
-    if (method === 'POST' && (path === '/properties' || propertyPath || peoplePath || stayPath)) {
+    if (method === 'POST' && (path === '/properties' || propertyPath || peoplePath || stayPath || moneyPath)) {
       const { origin, host } = request.headers
       if (origin && origin !== 'http://' + host && origin !== 'https://' + host) {
         respond(response, 403, 'text/plain', 'Form origin does not match this app')
@@ -206,11 +241,15 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
         }
         const fields = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()))
         if (peoplePath) {
-          sendPeople(response, peopleResponse(store, path, query, today(), fields))
+          sendSection(response, peopleResponse(store, path, query, today(), fields))
           return
         }
         if (stayPath) {
-          sendPeople(response, stayResponse(store, path, today(), fields))
+          sendSection(response, stayResponse(store, path, today(), fields))
+          return
+        }
+        if (moneyPath) {
+          sendSection(response, moneyResponse(store, path, query, today(), fields), false, sections[3])
           return
         }
         let record
@@ -239,11 +278,15 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
       return
     }
     if (peoplePath) {
-      sendPeople(response, peopleResponse(store, path, query, today()), method === 'HEAD')
+      sendSection(response, peopleResponse(store, path, query, today()), method === 'HEAD')
       return
     }
     if (stayPath) {
-      sendPeople(response, stayResponse(store, path, today()), method === 'HEAD')
+      sendSection(response, stayResponse(store, path, today()), method === 'HEAD')
+      return
+    }
+    if (path === '/money' || moneyPath) {
+      sendSection(response, moneyResponse(store, path, query, today()), method === 'HEAD', sections[3])
       return
     }
     const script = browserScripts.get(path)

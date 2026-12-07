@@ -1,8 +1,11 @@
 import { escapeHtml as escape } from './properties.mjs'
+import { methods } from './rent.mjs'
 import { depositFields, depositView } from './deposit-views.mjs'
 
 const moneyFormat = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2, minimumFractionDigits: 0 })
 const money = value => moneyFormat.format(value / 100)
+const methodSelect = name => '<label>Stay payment method <select name="' + name + '"><option value="">Choose method</option>' +
+  Object.entries(methods).map(([key, title]) => '<option value="' + key + '">' + title + '</option>').join('') + '</select></label>'
 const label = { reserved: 'Reserved', occupied: 'Checked in', closed: 'Checked out' }
 const amount = (key, title, required = false, value = '') => '<label>' + title + ' <input name="' + key + '" inputmode="decimal" maxlength="12"' + (required ? ' required' : '') + ' value="' + escape(value) + '"></label>'
 const time = (key, title, value = '') => '<label>' + title + ' <input name="' + key + '" type="datetime-local" required value="' + escape(value) + '"></label>'
@@ -32,7 +35,7 @@ export function renderStays(stays, locations, fields = {}, message = '', alterna
     <label>Stay type <select name="stayType"><option value="daily">Daily</option><option value="monthly"${fields.stayType === 'monthly' ? ' selected' : ''}>Monthly</option></select></label>
     ${amount('rate', 'Rate (₹)', true, fields.rate)}
     <output id="stay-total" aria-live="polite">Enter dates and rate to see the total.</output>
-    ${amount('received', 'Amount received (₹)', false, fields.received)}
+    ${amount('received', 'Amount received (₹)', false, fields.received)}${methodSelect('method')}
     ${amount('deposit', 'Refundable deposit (₹)', false, fields.deposit)}
     <button class="primary">Save reservation</button></form>` :
     '<p>Add a room or bed to a <a href="/properties">PG hostel</a> first.</p>'}</section>
@@ -53,7 +56,7 @@ export function renderStay(stay, location, today, message = '') {
       ' · Deduction ' + money(settlement.deduction) + (settlement.reason ? ' · ' + escape(settlement.reason) : '') + '</p>' : ''}
     ${stay.state === 'reserved' ? '<form method="post" action="' + path + '/check-in"><button class="primary">Check in guest</button></form>' : ''}
     ${stay.state === 'occupied' ? `<details><summary>Check out guest</summary><form method="post" action="${path}/check-out">
-      ${amount('received', 'Payment at checkout (₹)')}${amount('extra', 'Extra charge (₹)')}
+      ${amount('received', 'Payment at checkout (₹)')}${methodSelect('paymentMethod')}${amount('extra', 'Extra charge (₹)')}
 
       ${depositFields()}
       <button class="primary">Complete checkout</button></form></details>` : ''}

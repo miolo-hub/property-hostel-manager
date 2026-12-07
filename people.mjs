@@ -41,7 +41,7 @@ export function renderPeople(tenants, locations, today, message) {
 export function renderTenant(tenant, location, month, today, message) {
   const path = '/people/' + tenant.id
   const rent = tenant.movedOut && month > tenant.movedOut.slice(0, 7) ? 0 : rentForMonth(tenant.terms, month)
-  const paid = tenant.payments.filter(payment => payment.month === month).reduce((sum, payment) => sum + payment.amount, 0)
+  const paid = tenant.payments.filter(payment => payment.month === month && !payment.voidReason).reduce((sum, payment) => sum + payment.amount, 0)
   const rows = tenant.payments.map(payment => `<li>${monthLabel(payment.month)} · ${money(payment.amount)} ·
     ${methods[payment.method]} · ${payment.date}${payment.month > payment.date.slice(0, 7) ? ' · Rent paid in advance' : ''}</li>`).join('')
   const paymentForm = `<form method="post" action="${path}/payments">
