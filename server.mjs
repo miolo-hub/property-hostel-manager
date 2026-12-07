@@ -52,6 +52,11 @@ export function createApp({ filename = ':memory:' } = {}) {
     const page = sections.find(([href]) => href === path)
     const spacePath = /^\/properties\/(\d+)\/spaces$/.exec(path)
     if (method === 'POST' && (path === '/properties' || spacePath)) {
+      const { origin, host } = request.headers
+      if (origin && origin !== 'http://' + host && origin !== 'https://' + host) {
+        respond(response, 403, 'text/plain', 'Form origin does not match this app')
+        return
+      }
       const property = spacePath && store.find(Number(spacePath[1]))
       if (spacePath && !property) {
         respond(response, 404, 'text/plain', 'Property not found')

@@ -56,3 +56,12 @@ test('property and space forms save records and escape user text', async () => {
   assert.equal((await post('/properties/1/spaces', { name: '102', bedCount: '0' })).status, 400)
   assert.equal((await post('/properties/999/spaces', { name: '102', bedCount: '1' })).status, 404)
 })
+
+test('cross-origin forms cannot modify local property records', async () => {
+  const response = await fetch(base + '/properties', {
+    method: 'POST', redirect: 'manual', headers: { Origin: 'https://example.org' },
+    body: new URLSearchParams({ name: 'Unwanted property', type: 'godown' }),
+  })
+  assert.equal(response.status, 403)
+  assert.doesNotMatch(await (await fetch(base + '/properties')).text(), /Unwanted property/)
+})
