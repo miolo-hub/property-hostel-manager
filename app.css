@@ -45,3 +45,13 @@ summary { cursor: pointer; min-height: 44px; padding-block: .6rem; }
 .money-rows li { border-bottom: 1px solid var(--line); padding-block: .75rem; overflow-wrap: anywhere; }
 .money-rows h3 { margin: 0; font-size: 1rem; }
 .money-rows p { margin: .3rem 0; }
+
+.topbar { max-width: 66rem; margin-inline: auto; display: flex; align-items: center; justify-content: space-between; gap: .25rem; }
+.topbar .brand { margin: 0; }
+.quick-add { position: relative; flex-shrink: 0; margin-right: 1rem; }
+.quick-add summary { padding: .55rem .7rem; min-height: 44px; border-radius: .5rem; background: var(--green); color: white; list-style: none; }
+.quick-add summary::-webkit-details-marker { display: none; }
+.quick-add div { position: absolute; z-index: 2; right: 0; top: calc(100% + .4rem); width: max-content; background: white; border: 1px solid var(--line); border-radius: .5rem; box-shadow: 0 .3rem 1.1rem #17302a24; }
+.quick-add a { display: block; padding: .7rem .85rem; min-height: 44px; color: var(--green); }
+.overview h3 { font-size: 1rem; margin: 0; }
+.overview a { color: var(--green); }

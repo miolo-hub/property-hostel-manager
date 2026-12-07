@@ -239,3 +239,32 @@ test('correcting a rent payment reopens its balance and preserves the original h
   assert.match(await (await fetch(base + '/money?tab=received')).text(), /Corrected · Duplicate entry/)
   assert.match(await (await fetch(base + tenantPath + '?month=2027-01')).text(), /Paid ₹0 · Still due ₹5,000/)
 })
+
+test('monthly reports keep dues, cash, deposits and corrected vacancy expenses separate', async () => {
+  const reports = await (await fetch(base + '/reports?month=2026-12')).text()
+  assert.match(reports, /December 2026/)
+  assert.match(reports, /Rent due<\/h3><strong>₹13,000/)
+  assert.match(reports, /Rent still due<\/h3><strong>₹5,000/)
+  assert.match(reports, /Hostel stay payments<\/h3><strong>₹900/)
+  assert.match(reports, /Expenses paid<\/h3><strong>₹1,800/)
+  assert.match(reports, /Vacant-space expenses<\/h3><strong>₹1,000/)
+  assert.match(reports, /Deposit refunds paid<\/h3><strong>₹10,500/)
+  const propertyUrl = reports.match(/value="(\d+)">Monthly Building<\/option>/)[1]
+  const specific = await (await fetch(base + '/reports?month=2026-12&property=' + propertyUrl)).text()
+  assert.match(specific, /Rent due<\/h3><strong>₹8,000/)
+  assert.match(specific, /Rent still due<\/h3><strong>₹0/)
+  const exported = await fetch(base + '/reports.csv?month=2026-12&property=' + propertyUrl)
+  assert.match(exported.headers.get('content-type'), /text\/csv/)
+  assert.match(await exported.text(), /"Rent due","8000\.00"/)
+  const home = await (await fetch(base)).text()
+  assert.match(home, /Attention/)
+  assert.match(home, /Reservation starting soon[\s\S]*Later guest/)
+  assert.match(home, /Recent activity/)
+  const toggled = await fetch(base + '/home/reminders', {
+    method: 'POST', redirect: 'manual', body: new URLSearchParams({ enabled: 'off' }),
+  })
+  assert.equal(toggled.status, 303)
+  const quietHome = await (await fetch(base)).text()
+  assert.match(quietHome, /Reminders are off/)
+  assert.doesNotMatch(quietHome, /Reservation starting soon/)
+})

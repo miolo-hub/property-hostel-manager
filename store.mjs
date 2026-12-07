@@ -3,6 +3,7 @@ import { createRentStore } from './rent-store.mjs'
 import { createStayStore } from './stay-store.mjs'
 import { createDepositStore } from './deposits.mjs'
 import { createExpenseStore } from './money.mjs'
+import { createSettingsStore } from './reports.mjs'
 
 export function createStore(filename = ':memory:') {
   const db = new DatabaseSync(filename)
@@ -32,6 +33,7 @@ export function createStore(filename = ':memory:') {
   const deposits = createDepositStore(db)
   return {
     expenses: createExpenseStore(db),
+    settings: createSettingsStore(db),
     rent: createRentStore(db, deposits),
     stays: createStayStore(db, deposits),
     list: () => all.all().map(row => ({

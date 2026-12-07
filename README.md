@@ -1,12 +1,24 @@
 # Property & Hostel Manager
 
-A mobile-friendly owner app for rentals, godowns and PG hostels. Add rental buildings, godowns and hostels from Properties, then add units, rooms or beds. For apartment-style hostels, choose Flats with named areas and add beds under each hall, bedroom or kitchen. Records are saved in property-manager.sqlite. Set PROPERTY_DB to use a different database path.
+A mobile-friendly web app for one owner managing rentals, godowns and PG hostels.
 
-Run with Node.js 24 or newer.
+## Run locally
+
+Install Node.js 24 or newer, then run:
 
 ```sh
 npm test
 npm start
 ```
 
-Open http://127.0.0.1:3000. See [the requirements](docs/PRD.md), [agent instructions](AGENTS.md) and the [Linear project](https://linear.app/miolo-labs/project/property-and-hostel-manager-5002590aba46).
+Open http://127.0.0.1:3000. The app runs on your computer and stores records in property-manager.sqlite. Set PROPERTY_DB to choose a different file. The app has no account login or hosted storage.
+
+## Daily tasks
+
+- **Properties** adds buildings, units, floors, hostel rooms, or flats with named areas and beds. Check availability for any date.
+- **People** adds monthly tenants, records rent and deposits, manages hostel reservations, and completes move-out or checkout.
+- **Money** shows receipts, expenses, refunds, and correction history.
+- **Reports** separates rent expected, payments received, expenses and deposits by month or property. Download the selected report as a CSV spreadsheet.
+- **Home** shows current totals, recent activity and optional in-app reminders.
+
+See the [requirements](docs/PRD.md), [agent instructions](AGENTS.md) and [Linear project](https://linear.app/miolo-labs/project/property-and-hostel-manager-5002590aba46).
