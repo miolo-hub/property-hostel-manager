@@ -7,6 +7,8 @@ import { renderPeople, renderTenant } from './people.mjs'
 import { depositInput } from './deposits.mjs'
 import { buildMoney, correctionReason, expenseInput, expenseTargets } from './money.mjs'
 import { renderMoney } from './money-views.mjs'
+import { homeAttention, monthSnapshot, monthlyReport, reportInputs } from './reports.mjs'
+import { exportReport, renderHome, renderReport } from './report-views.mjs'
 import { stayInput, stayStatus } from './stays.mjs'
 import { renderStay, renderStays } from './stay-views.mjs'
 import { availabilityFilters, newArea, newProperty, newSpace, renderProperties } from './properties.mjs'
@@ -23,27 +25,22 @@ const sections = [
   ['/reports', 'Reports', 'Monthly summaries will appear here.'],
 ]
 
-function render(page, content, vacancies = 0, occupiedCount = 0) {
+function render(page, content) {
   const [path, label, description] = page
   const nav = sections.map(([href, name]) =>
     '<a href="' + href + '"' + (href === path ? ' aria-current="page"' : '') + '>' + name + '</a>'
   ).join('')
-  const home = `<section class="overview" aria-label="Portfolio summary">
-    <article><h2>Collected this month</h2><strong>₹0</strong></article>
-    <article><h2>Still to collect</h2><strong>₹0</strong></article>
-    <article><h2>Expenses this month</h2><strong>₹0</strong></article>
-    <article><h2>Occupied / vacant units</h2><strong>${occupiedCount} / ${vacancies}</strong></article>
-  </section>
-  <section class="empty"><h2>Add your first property</h2><p>Start with a rental building, godown or PG hostel.</p>
-  <a class="primary" href="/properties#add-property">Go to Properties</a></section>
-  <section class="activity"><h2>Recent activity</h2><p>Payments, expenses and check-ins will appear here.</p></section>`
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${label} · Property &amp; Hostel Manager</title><link rel="stylesheet" href="/app.css"></head>
   <body><a class="skip" href="#main">Skip to content</a>
-  <header><a href="/" class="brand">Property &amp; Hostel Manager</a></header>
+  <header><div class="topbar"><a href="/" class="brand">Property &amp; Hostel Manager</a>
+  <details class="quick-add"><summary>+ Add</summary><div>
+    <a href="/properties#add-property">Property or space</a><a href="/people">Tenant or rent payment</a>
+    <a href="/people/stays">Hostel stay</a><a href="/money?tab=spent">Expense</a>
+  </div></details></div></header>
   <main id="main"><h1>${path === '/' ? description : label}</h1>
-    ${path === '/' ? home : content ?? '<section class="empty"><p>' + description + '</p></section>'}
+    ${content ?? '<section class="empty"><p>' + description + '</p></section>'}
   </main><nav aria-label="Main navigation">${nav}</nav></body></html>`
 }
 
@@ -156,12 +153,8 @@ function moneyResponse(store, path, query, today, fields) {
   const properties = store.list()
   const tab = query.get('tab') === 'received' ? 'received' : 'spent'
   const index = (message, status = 200) => {
-    const states = new Map()
-    const stateAtDate = date => {
-      if (!states.has(date)) states.set(date, spaceStates(store, date, today))
-      return states.get(date)
-    }
-    const model = buildMoney(store, properties, stateAtDate)
+
+    const { model } = reportContext(store, properties, today)
     return { status, html: renderMoney(properties, model, tab, today, message) }
   }
   if (!fields) return path === '/money' ? index() : { status: 404 }
@@ -181,6 +174,39 @@ function moneyResponse(store, path, query, today, fields) {
   } catch (error) {
     return index(error.message, 400)
   }
+}
+
+function reportContext(store, properties, today) {
+  const states = new Map()
+  const stateAtDate = date => {
+    if (!states.has(date)) states.set(date, spaceStates(store, date, today))
+    return states.get(date)
+  }
+  return { stateAtDate, model: buildMoney(store, properties, stateAtDate), records: reportInputs(store, properties) }
+}
+
+function sendReport(response, store, path, query, today, head) {
+  const properties = store.list()
+  const requested = query.get('month') ?? ''
+  const month = validMonth(requested) ? requested : today.slice(0, 7)
+  const selected = Number(query.get('property'))
+  const property = properties.find(item => item.id === selected)
+  if (selected && !property) {
+    respond(response, 404, 'text/plain', head ? undefined : 'Property not found')
+    return
+  }
+  const date = monthSnapshot(month, today)
+  const { stateAtDate, model, records } = reportContext(store, properties, today)
+  const report = monthlyReport(model, records, month, property?.id, date, stateAtDate(date))
+  if (path === '/reports.csv') {
+    response.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="property-report-' + month + '.csv"',
+      'X-Content-Type-Options': 'nosniff',
+    }).end(head ? undefined : exportReport(report, month, property?.name ?? 'All properties', date))
+    return
+  }
+  sendSection(response, { status: 200, html: renderReport(report, properties, month, property?.id, date) }, head, sections[4])
 }
 
 function sendSection(response, result, head = false, section = sections[2]) {
@@ -203,12 +229,13 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
     const query = new URLSearchParams(queryString)
     const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent|move-out|deposit))?)?$/.test(path)
     const stayPath = /^\/people\/stays(?:\/\d+(?:\/(?:check-in|check-out|extend|deposit))?)?$/.test(path)
+    const remindersPath = path === '/home/reminders'
     const moneyPath = /^\/money\/(?:expenses(?:\/\d+\/correct)?|rent\/\d+\/correct)$/.test(path)
     const page = sections.find(([href]) => href === path)
     const spacePath = /^\/properties\/(\d+)\/spaces$/.exec(path)
     const areaPath = /^\/properties\/(\d+)\/spaces\/(\d+)\/areas$/.exec(path)
     const propertyPath = spacePath || areaPath
-    if (method === 'POST' && (path === '/properties' || propertyPath || peoplePath || stayPath || moneyPath)) {
+    if (method === 'POST' && (path === '/properties' || propertyPath || peoplePath || stayPath || moneyPath || remindersPath)) {
       const { origin, host } = request.headers
       if (origin && origin !== 'http://' + host && origin !== 'https://' + host) {
         respond(response, 403, 'text/plain', 'Form origin does not match this app')
@@ -252,6 +279,15 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
           sendSection(response, moneyResponse(store, path, query, today(), fields), false, sections[3])
           return
         }
+        if (remindersPath) {
+          if (!['on', 'off'].includes(fields.enabled)) {
+            respond(response, 400, 'text/plain', 'Choose whether reminders are on or off')
+            return
+          }
+          store.settings.setReminders(fields.enabled === 'on')
+          response.writeHead(303, { Location: '/' }).end()
+          return
+        }
         let record
         try {
           record = areaPath ? newArea(fields) : property ? newSpace(property, fields) : newProperty(fields)
@@ -289,6 +325,24 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
       sendSection(response, moneyResponse(store, path, query, today()), method === 'HEAD', sections[3])
       return
     }
+    if (path === '/reports' || path === '/reports.csv') {
+      sendReport(response, store, path, query, today(), method === 'HEAD')
+      return
+    }
+    if (path === '/') {
+      if (method === 'HEAD') {
+        respond(response, 200, 'text/html')
+        return
+      }
+      const date = today()
+      const properties = store.list()
+      const { stateAtDate, model, records } = reportContext(store, properties, date)
+      const report = monthlyReport(model, records, date.slice(0, 7), undefined, date, stateAtDate(date))
+      const reminders = store.settings.reminders()
+      const attention = reminders ? homeAttention(records, date) : []
+      respond(response, 200, 'text/html', render(page, renderHome(report, model, records, attention, reminders, date, properties.length > 0)))
+      return
+    }
     const script = browserScripts.get(path)
     if (script) {
       respond(response, 200, 'text/javascript', method === 'HEAD' ? undefined : script)
@@ -297,17 +351,17 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
     const stylesheet = path === '/app.css'
     const status = page || stylesheet ? 200 : 404
     const type = stylesheet ? 'text/css' : page ? 'text/html' : 'text/plain'
-    const properties = ['/', '/properties'].includes(path) && method === 'GET' ? store.list() : []
+    const properties = path === '/properties' && method === 'GET' ? store.list() : []
     const currentDate = today()
     const requested = query.get('date') ?? ''
     const date = path === '/properties' && validDate(requested) ? requested : currentDate
     const filter = query.get('status') ?? ''
     const states = properties.length ? spaceStates(store, date, currentDate) : new Map()
-    const vacancies = availableLocations(properties).filter(location => !states.has(location.key)).length
-    const occupiedCount = [...states.values()].filter(value => value !== 'Reserved').length
+
+
     const pageContent = path === '/properties' ? renderProperties(properties, '', states, date,
       Object.hasOwn(availabilityFilters, filter) ? filter : '') : undefined
-    const content = stylesheet ? css : page ? render(page, pageContent, vacancies, occupiedCount) : 'Page not found'
+    const content = stylesheet ? css : page ? render(page, pageContent) : 'Page not found'
     respond(response, status, type, method === 'HEAD' ? undefined : content)
   })
   server.once('close', store.close)
