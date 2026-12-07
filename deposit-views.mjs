@@ -20,7 +20,7 @@ export function depositView(original, entries, path, today, closed) {
     (entry.refund ? ' · Returned ' + money(entry.refund) + (methods[entry.method] ? ' · ' + methods[entry.method] : '') : '') + '</li>'
   ).join('')
   const canSettle = closed && balance > 0
-  return `<section class="empty"><h2>Deposit history</h2>
+  return `<section class="empty" id="deposit-history"><h2>Deposit history</h2>
     <p>${status} · Still to return ${money(balance)}</p>
     ${history ? '<ul>' + history + '</ul>' : '<p>No refunds or deductions recorded.</p>'}
     ${canSettle ? `<details><summary>Record refund or deduction</summary><form method="post" action="${path}/deposit">

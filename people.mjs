@@ -34,8 +34,11 @@ export function renderPeople(tenants, locations, today, message) {
     <label>Advance payment method <select name="advanceMethod">${methodOptions}</select></label>
     </details><button class="primary">Save tenant</button>
   </form>` : '<p>Add a vacant unit, room or bed in <a href="/properties">Properties</a> first.</p>'
-  return `${alert(message)}<p><a class="primary" href="/people/stays">Hostel stays</a></p><section class="empty"><h2>Add monthly tenant or guest</h2>${form}</section>
-    <section class="empty"><h2>Tenants and guests</h2>${list ? '<ul>' + list + '</ul>' : '<p>No tenants or monthly guests yet.</p>'}</section>`
+  return `${alert(message)}<div class="screen-tools people-tools">
+    <a class="primary" href="#add-person">Add tenant</a><a class="secondary" href="/people/stays">Hostel stays</a></div>
+    <section class="empty"><h2>Tenants and guests</h2>${list ? '<ul class="people-list">' + list + '</ul>' : '<p>No tenants or monthly guests yet.</p>'}</section>
+    <details class="empty add-card" id="add-person"${message || !tenants.length ? ' open' : ''}>
+    <summary>Add monthly tenant or guest</summary>${form}</details>`
 }
 
 export function renderTenant(tenant, location, month, today, message) {
@@ -58,17 +61,19 @@ export function renderTenant(tenant, location, month, today, message) {
   return `${alert(message)}<p><a href="/people">All tenants and guests</a></p>
   <section class="empty"><h2>${escape(tenant.name)}</h2>
   <p>${escape(location ?? 'Space unavailable')} · ${escape(tenant.phone)}</p>
-  <p>Move-in date ${tenant.moveIn}${tenant.movedOut ? ' · Moved out ' + tenant.movedOut : ''} · Refundable deposit ${money(tenant.deposit)}</p>
+  <div class="profile-actions"><a class="primary" href="#record-payment">Record payment</a>
+  ${tenant.movedOut ? '<a class="secondary" href="/properties?status=available">View availability</a>' : '<a class="secondary" href="#move-out">Move out</a>'}</div>
+  <p>Move-in date ${tenant.moveIn}${tenant.moveIn}${tenant.movedOut ? ' · Moved out ' + tenant.movedOut : ''} · Refundable deposit ${money(tenant.deposit)}</p>
   ${tenant.notes ? '<p>' + escape(tenant.notes) + '</p>' : ''}
   <form method="get" action="${path}"><label>Show rent month <input name="month" type="month" value="${month}" required></label>
   <button class="primary">View month</button></form>
   <h3>${monthLabel(month)}</h3>
   <p>${rent ? 'Due ' + dueDate(month, tenant.dueDay, tenant.moveIn) + ' · Rent ' + money(rent) +
     ' · Paid ' + money(paid) + ' · ' + (rent === paid ? 'Paid up' : 'Still due ' + money(rent - paid)) : 'No rent scheduled'}</p></section>
-  <section class="empty"><h2>Record rent payment</h2>${paymentForm}</section>
+  <section class="empty" id="record-payment"><h2>Record rent payment</h2>${paymentForm}</section>
   <section class="empty"><h2>Payment history</h2>${rows ? '<ul>' + rows + '</ul>' : '<p>No payments yet.</p>'}</section>
   ${depositView(tenant.deposit, tenant.deposits, path, today, Boolean(tenant.movedOut))}
-  ${tenant.movedOut ? '' : `<section class="empty"><details><summary>Move out</summary>
+  ${tenant.movedOut ? '' : `<section class="empty"><details id="move-out"${message ? ' open' : ''}><summary>Move out</summary><p>Confirm the move-out to make this space available from that date.</p>
   <form method="post" action="${path}/move-out">${dateInput('date', 'Move-out date', today)}
   ${depositFields()}<button class="primary">Confirm move-out</button></form></details></section>
   <section class="empty"><details><summary>Change rent for a future month</summary>

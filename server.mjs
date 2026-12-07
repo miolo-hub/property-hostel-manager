@@ -17,7 +17,7 @@ import { renderStay, renderStays } from './stay-views.mjs'
 import { availabilityFilters, newArea, newProperty, newSpace, renderProperties } from './properties.mjs'
 
 const css = readFileSync(new URL('./app.css', import.meta.url))
-const browserScripts = new Map(['stay-preview.mjs', 'stays.mjs', 'rent.mjs', 'money-form.mjs'].map(name =>
+const browserScripts = new Map(['stay-preview.mjs', 'stays.mjs', 'rent.mjs', 'money-form.mjs', 'ux.mjs'].map(name =>
   ['/' + name, readFileSync(new URL('./' + name, import.meta.url))]
 ))
 const sections = [
@@ -31,16 +31,16 @@ const sections = [
 function render(page, content) {
   const [path, label, description] = page
   const nav = sections.map(([href, name]) =>
-    '<a href="' + href + '"' + (href === path ? ' aria-current="page"' : '') + '>' + name + '</a>'
+    '<a aria-label="' + name + '" href="' + href + '"' + (href === path ? ' aria-current="page"' : '') + '>' + name + '</a>'
   ).join('')
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${label} · Property &amp; Hostel Manager</title><link rel="stylesheet" href="/app.css"></head>
+  <title>${label} · Property &amp; Hostel Manager</title><link rel="stylesheet" href="/app.css"><script type="module" src="/ux.mjs"></script></head>
   <body><a class="skip" href="#main">Skip to content</a>
   <header><div class="topbar"><a href="/" class="brand">Property &amp; Hostel Manager</a>
   <details class="quick-add"><summary>+ Add</summary><div>
-    <a href="/properties#add-property">Property or space</a><a href="/people">Tenant or rent payment</a>
-    <a href="/people/stays">Hostel stay</a><a href="/money?tab=spent">Expense</a>
+    <a href="/properties#add-property">Property or space</a><a href="/people#add-person">Add tenant</a>
+    <a href="/people/stays#book-stay">Book a stay</a><a href="/money?tab=spent">Expense</a>
   </div></details></div></header>
   <main id="main"><h1>${path === '/' ? description : label}</h1>
     ${content ?? '<section class="empty"><p>' + description + '</p></section>'}
@@ -139,17 +139,28 @@ function stayResponse(store, path, today, fields) {
   }
 }
 
-function spaceStates(store, date, today) {
-  const states = new Map()
+function spaceAssignments(store, date, today) {
+  const assignments = new Map()
   const priority = { Reserved: 1, 'Checkout due': 2, Occupied: 3 }
   for (const stay of store.stays.list()) {
     const status = stayStatus(stay, date, today)
-    if (status && priority[status] > (priority[states.get(stay.location)] ?? 0)) states.set(stay.location, status)
+    if (status && priority[status] > (priority[assignments.get(stay.location)?.status] ?? 0)) {
+      const canCheckout = stay.state === 'occupied'
+      assignments.set(stay.location, { status, name: stay.name, action: canCheckout ? 'Check out' : 'Open stay',
+        href: '/people/stays/' + stay.id + (canCheckout ? '#checkout' : '') })
+    }
   }
   for (const tenant of store.rent.list()) {
-    if (tenant.moveIn <= date && (!tenant.movedOut || tenant.movedOut > date)) states.set(tenant.location, 'Occupied')
+    if (tenant.moveIn <= date && (!tenant.movedOut || tenant.movedOut > date)) {
+      assignments.set(tenant.location, { status: 'Occupied', name: tenant.name, action: tenant.movedOut ? 'Open tenancy' : 'Move out',
+        href: '/people/' + tenant.id + (tenant.movedOut ? '' : '#move-out') })
+    }
   }
-  return states
+  return assignments
+}
+
+function spaceStates(store, date, today) {
+  return new Map([...spaceAssignments(store, date, today)].map(([key, record]) => [key, record.status]))
 }
 
 function moneyResponse(store, path, query, today, fields) {
@@ -312,14 +323,22 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth } = 
           respond(response, 400, 'text/html', render(sections[1], renderProperties(store.list(), error.message)))
           return
         }
+        let nextStep
         if (areaPath) {
           if (!store.addArea(flatId, record)) {
             respond(response, 400, 'text/html', render(sections[1], renderProperties(store.list(), 'An area with that name already exists in this flat.')))
             return
           }
-        } else if (property) store.addSpace(property.id, record)
-        else store.addProperty(record)
-        response.writeHead(303, { Location: '/properties' }).end()
+          nextStep = '#space-' + flatId
+        } else if (property) {
+          const { lastInsertRowid } = store.addSpace(property.id, record)
+          nextStep = (property.tracking === 'flat' ? '#add-area-' : '#space-') + lastInsertRowid
+        } else {
+          const { lastInsertRowid } = store.addProperty(record)
+          nextStep = '#add-space-' + lastInsertRowid
+        }
+
+        response.writeHead(303, { Location: '/properties' + nextStep }).end()
       } catch (error) {
         console.error(error)
         respond(response, 500, 'text/plain', 'Could not save the record')
@@ -373,11 +392,11 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth } = 
     const requested = query.get('date') ?? ''
     const date = path === '/properties' && validDate(requested) ? requested : currentDate
     const filter = query.get('status') ?? ''
-    const states = properties.length ? spaceStates(store, date, currentDate) : new Map()
+    const states = properties.length ? spaceAssignments(store, date, currentDate) : new Map()
 
 
     const pageContent = path === '/properties' ? renderProperties(properties, '', states, date,
-      Object.hasOwn(availabilityFilters, filter) ? filter : '') : undefined
+      Object.hasOwn(availabilityFilters, filter) ? filter : '', currentDate) : undefined
     const content = stylesheet ? css : page ? render(page, pageContent) : 'Page not found'
     respond(response, status, type, method === 'HEAD' ? undefined : content)
   })
