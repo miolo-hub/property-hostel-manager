@@ -1,4 +1,7 @@
 import { createServer } from 'node:http'
+import { isIP } from 'node:net'
+import { AccountError, createAccounts } from './accounts.mjs'
+import { renderAccountControls, renderAccountForm } from './account-views.mjs'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createStore } from './store.mjs'
@@ -247,8 +250,66 @@ function sendSection(response, result, head = false, section = sections[2]) {
   respond(response, result.status, 'text/html', head ? undefined : render(section, result.html))
 }
 
-export function createApp({ filename = ':memory:', today = dayInIndia, auth } = {}) {
-  const store = createStore(filename)
+function acceptsFormOrigin(request, required = false) {
+  const { origin, host } = request.headers
+  return origin ? origin === 'http://' + host || origin === 'https://' + host : !required
+}
+
+async function readForm(request) {
+  if (!request.headers['content-type']?.startsWith('application/x-www-form-urlencoded')) {
+    throw new AccountError('Expected a form submission.', 415)
+  }
+  let size = 0
+  const chunks = []
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size <= 16384) chunks.push(chunk)
+  }
+  if (size > 16384) throw new AccountError('Form is too large.', 413)
+  return Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()))
+}
+
+async function serveAccountRoute(accounts, request, response, path, query, secureCookies) {
+  const method = request.method
+  const signup = path === '/sign-up'
+  if (path !== '/sign-out' && (method === 'GET' || method === 'HEAD')) {
+    respond(response, 200, 'text/html', method === 'HEAD' ? undefined :
+      renderAccountForm({ signup, signedOut: query.get('signed-out') === '1' }))
+    return
+  }
+  if (method !== 'POST') {
+    response.writeHead(405, { Allow: path === '/sign-out' ? 'POST' : 'GET, HEAD, POST' }).end()
+    return
+  }
+  if (!acceptsFormOrigin(request, true)) {
+    respond(response, 403, 'text/plain', 'Form origin does not match this app')
+    return
+  }
+  let fields
+  try {
+    fields = await readForm(request)
+    if (path === '/sign-out') {
+      accounts.signout(request.headers.cookie)
+      response.writeHead(303, { Location: '/sign-in?signed-out=1', 'Set-Cookie': accounts.cookie() }).end()
+      return
+    }
+    const forwarded = secureCookies ? request.headers['x-forwarded-for']?.split(',').at(-1)?.trim() : undefined
+    const address = isIP(forwarded ?? '') ? forwarded : request.socket.remoteAddress ?? 'unknown'
+    const token = signup ? await accounts.signup(fields, address, request.headers.cookie) :
+      await accounts.login(fields, address, request.headers.cookie)
+    response.writeHead(303, { Location: '/', 'Set-Cookie': accounts.cookie(token) }).end()
+  } catch (error) {
+    if (!(error instanceof AccountError)) console.error(error)
+    const status = error instanceof AccountError ? error.status : 500
+    respond(response, status, 'text/html', renderAccountForm({ signup, username: fields?.username?.slice(0, 80),
+      message: status === 500 ? 'Could not complete the request. Please try again.' : error.message }))
+  }
+}
+
+export function createApp({ filename = ':memory:', today = dayInIndia, auth, accountsDir, secureCookies = false } = {}) {
+  const ownerStore = createStore(filename)
+  if (accountsDir && !auth) throw new Error('Owner authentication is required when adding self-service accounts.')
+  const accounts = accountsDir ? createAccounts({ directory: accountsDir, auth, secure: secureCookies }) : null
   const canRead = authorizedOwner(auth)
   const server = createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store')
@@ -261,12 +322,34 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth } = 
       respond(response, 200, 'text/plain', method === 'HEAD' ? undefined : 'ok')
       return
     }
-    if (!canRead(request.headers.authorization)) {
-      response.setHeader('WWW-Authenticate', 'Basic realm="Property and Hostel Manager", charset="UTF-8"')
-      respond(response, 401, 'text/plain', method === 'HEAD' ? undefined : 'Owner sign-in required')
+    const query = new URLSearchParams(queryString)
+    const reading = method === 'GET' || method === 'HEAD'
+    if (accounts && (path === '/sign-in' || path === '/sign-up' || path === '/sign-out')) {
+      await serveAccountRoute(accounts, request, response, path, query, secureCookies)
       return
     }
-    const query = new URLSearchParams(queryString)
+    if (accounts && reading && path === '/app.css') {
+      respond(response, 200, 'text/css', method === 'HEAD' ? undefined : css)
+      return
+    }
+    const session = accounts?.session(request.headers.cookie)
+    if (!session && !canRead(request.headers.authorization)) {
+      if (accounts) {
+        if (reading && path === '/') {
+          respond(response, 200, 'text/html', method === 'HEAD' ? undefined : renderAccountForm({ signup: false }))
+        } else if (reading && !path.endsWith('.csv')) {
+          response.writeHead(303, { Location: '/sign-in' }).end()
+        } else {
+          respond(response, 401, 'text/plain', 'Sign in to open your account')
+        }
+      } else {
+        response.setHeader('WWW-Authenticate', 'Basic realm="Property and Hostel Manager", charset="UTF-8"')
+        respond(response, 401, 'text/plain', method === 'HEAD' ? undefined : 'Owner sign-in required')
+      }
+      return
+    }
+    const store = session ? accounts.storeFor(session, ownerStore) : ownerStore
+    if (store !== ownerStore) response.once('close', store.close)
     const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent|move-out|deposit))?)?$/.test(path)
     const stayPath = /^\/people\/stays(?:\/\d+(?:\/(?:check-in|check-out|extend|deposit))?)?$/.test(path)
     const remindersPath = path === '/home/reminders'
@@ -276,8 +359,7 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth } = 
     const areaPath = /^\/properties\/(\d+)\/spaces\/(\d+)\/areas$/.exec(path)
     const propertyPath = spacePath || areaPath
     if (method === 'POST' && (path === '/properties' || propertyPath || peoplePath || stayPath || moneyPath || remindersPath)) {
-      const { origin, host } = request.headers
-      if (origin && origin !== 'http://' + host && origin !== 'https://' + host) {
+      if (!acceptsFormOrigin(request)) {
         respond(response, 403, 'text/plain', 'Form origin does not match this app')
         return
       }
@@ -291,22 +373,8 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth } = 
         respond(response, 404, 'text/plain', 'Flat not found')
         return
       }
-      if (!request.headers['content-type']?.startsWith('application/x-www-form-urlencoded')) {
-        respond(response, 415, 'text/plain', 'Expected a form submission')
-        return
-      }
       try {
-        let size = 0
-        const chunks = []
-        for await (const chunk of request) {
-          size += chunk.length
-          if (size <= 16384) chunks.push(chunk)
-        }
-        if (size > 16384) {
-          respond(response, 413, 'text/plain', 'Form is too large')
-          return
-        }
-        const fields = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()))
+        const fields = await readForm(request)
         if (peoplePath) {
           sendSection(response, peopleResponse(store, path, query, today(), fields))
           return
@@ -352,8 +420,9 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth } = 
 
         response.writeHead(303, { Location: '/properties' + nextStep }).end()
       } catch (error) {
-        console.error(error)
-        respond(response, 500, 'text/plain', 'Could not save the record')
+        if (!(error instanceof AccountError)) console.error(error)
+        respond(response, error instanceof AccountError ? error.status : 500, 'text/plain',
+          error instanceof AccountError ? error.message : 'Could not save the record')
       }
       return
     }
@@ -388,7 +457,7 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth } = 
       const report = monthlyReport(model, records, date.slice(0, 7), undefined, date, stateAtDate(date))
       const reminders = store.settings.reminders()
       const attention = reminders ? homeAttention(records, date) : []
-      respond(response, 200, 'text/html', render(page, renderHome(report, model, records, attention, reminders, date, properties.length > 0)))
+      respond(response, 200, 'text/html', render(page, renderHome(report, model, records, attention, reminders, date, properties.length > 0) + renderAccountControls(session)))
       return
     }
     const script = browserScripts.get(path)
@@ -413,7 +482,10 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth } = 
     const content = stylesheet ? css : page ? render(page, pageContent) : 'Page not found'
     respond(response, status, type, method === 'HEAD' ? undefined : content)
   })
-  server.once('close', store.close)
+  server.once('close', () => {
+    accounts?.close()
+    ownerStore.close()
+  })
   return server
 }
 

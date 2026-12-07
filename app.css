@@ -111,3 +111,10 @@ details[id], section[id], .spaces li[id] { scroll-margin-top: 1rem; }
   .property-filter label { min-width: 10rem; }
   .property-filter button { width: auto; }
 }
+
+.auth-page { width: min(100%, 30rem); margin: 3rem auto 0; }
+.auth-brand { color: var(--green); font-weight: 700; }
+.auth-card h1 { margin: 0 0 .75rem; }
+.auth-switch { margin: 1.1rem 0 0; }
+.auth-switch a { color: var(--green); font-weight: 700; }
+.account-controls button { width: auto; }

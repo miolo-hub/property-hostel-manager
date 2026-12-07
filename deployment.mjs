@@ -15,6 +15,8 @@ export function deploymentConfig(env) {
     port,
     host: hosted ? '0.0.0.0' : '127.0.0.1',
     filename: hosted ? join(mount, 'property-manager.sqlite') : (env.PROPERTY_DB ?? 'property-manager.sqlite'),
+    accountsDir: hosted ? join(mount, 'accounts') : env.PROPERTY_ACCOUNTS_DIR,
+    secureCookies: hosted,
     auth: password ? { username, password } : undefined,
   }
 }
