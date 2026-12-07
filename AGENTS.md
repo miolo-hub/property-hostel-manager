@@ -1,0 +1,23 @@
+# Property & Hostel Manager
+
+This is a standalone mobile-friendly owner app. Read docs/PRD.md and check Linear project P-MIO-4 before changing code.
+
+## Delivery
+- Pick the highest-priority unblocked Linear issue. Set it In Progress, use its branch name, and put its ID in commits and the PR title.
+- Write an acceptance or regression test first. Run it and capture the expected failure. Implement the smallest change that passes, then refactor with tests green.
+- Run npm test before committing. Each implementation PR must include automated tests for the changed behavior, the red and green results, and manual mobile evidence for UI changes.
+- Review the diff and wait for the Test workflow to pass on the latest commit. Resolve findings before merging. Link the merge in Linear, mark the issue Done, then start the next issue.
+- Keep this file current when major capabilities or commands change. Use Linear for live task status.
+
+## Product rules
+- Keep the five app sections and use plain language. Verify phone layouts at 320px and common larger widths.
+- Represent money in integer paise. Keep rent due, cash received, advance rent and refundable deposits separate.
+- Preserve payment history through corrections and move-out. Check overlapping occupancy when creating or extending a stay.
+- Write exact-amount tests for partial payments, advance allocation, deposits and reports. Test persistence and concurrent conflict handling when adding writes.
+
+## Current implementation
+MIO-169 adds the dependency-free Node web foundation, five-section navigation, Home empty state, and HTTP smoke tests. See Linear for merge and next-task status.
+
+## Commands
+- npm start to serve locally at http://127.0.0.1:3000
+- npm test to run the automated suite
