@@ -104,3 +104,10 @@ details[id], section[id], .spaces li[id] { scroll-margin-top: 1rem; }
   main { padding-top: 2.4rem; }
   .empty, .activity { padding: 1.25rem; }
 }
+
+.property-filter { margin: .75rem 0; }
+@media (min-width: 42rem) {
+  .property-filter { display: flex; flex-wrap: wrap; align-items: end; max-width: none; }
+  .property-filter label { min-width: 10rem; }
+  .property-filter button { width: auto; }
+}

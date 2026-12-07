@@ -11,14 +11,21 @@ const dateInput = (name, label, value) => '<label>' + label + ' <input type="dat
 const amountInput = (name, label, required = false) => '<label>' + label + ' <input name="' + name + '" inputmode="decimal" maxlength="12"' + (required ? ' required' : '') + '></label>'
 const alert = message => message ? '<p role="alert">' + escape(message) + '</p>' : ''
 
-export function renderPeople(tenants, locations, today, message) {
+export function renderPeople(tenants, locations, today, message, { properties, propertyId, unpaid, month, scopedTenants }) {
   const names = new Map(locations.map(location => [location.key, location.label]))
-  const taken = new Set(tenants.filter(tenant => !tenant.movedOut).map(tenant => tenant.location))
+  const taken = new Set(scopedTenants.filter(tenant => !tenant.movedOut).map(tenant => tenant.location))
   const options = locations.filter(location => !taken.has(location.key))
     .map(({ key, label }) => '<option value="' + key + '">' + escape(label) + '</option>').join('')
   const list = tenants.map(tenant =>
-    '<li><a href="/people/' + tenant.id + '">' + escape(tenant.name) + '</a> · ' + escape(names.get(tenant.location) ?? 'Space unavailable') + '</li>'
+    '<li><a href="/people/' + tenant.id + (unpaid ? '?month=' + month : '') + '">' + escape(tenant.name) + '</a> · ' + escape(names.get(tenant.location) ?? 'Space unavailable') + (unpaid ? ' · Still due ' + money(tenant.due) : '') + '</li>'
   ).join('')
+  const propertyOptions = properties.map(property => '<option value="' + property.id + '"' +
+    (property.id === propertyId ? ' selected' : '') + '>' + escape(property.name) + '</option>').join('')
+  const filters = `<form class="property-filter" method="get" action="/people">
+    <label>Property or hostel <select name="property"><option value="">All properties</option>${propertyOptions}</select></label>
+    <label>Rent status <select name="rent"><option value="">Everyone</option><option value="unpaid"${unpaid ? ' selected' : ''}>Unpaid rent</option></select></label>
+    <label>Rent month <input name="month" type="month" value="${month}" required></label>
+    <button class="primary">Apply filters</button></form>`
   const form = options ? `<form method="post" action="/people">
     <label>Name <input name="name" required maxlength="100" autocomplete="name"></label>
     <label>Phone <input type="tel" name="phone" required maxlength="25"></label>
@@ -36,7 +43,7 @@ export function renderPeople(tenants, locations, today, message) {
   </form>` : '<p>Add a vacant unit, room or bed in <a href="/properties">Properties</a> first.</p>'
   return `${alert(message)}<div class="screen-tools people-tools">
     <a class="primary" href="#add-person">Add tenant</a><a class="secondary" href="/people/stays">Hostel stays</a></div>
-    <section class="empty"><h2>Tenants and guests</h2>${list ? '<ul class="people-list">' + list + '</ul>' : '<p>No tenants or monthly guests yet.</p>'}</section>
+    <section class="empty"><h2>${unpaid ? 'Unpaid rent' : 'Tenants and guests'}</h2>${filters}${list ? '<ul class="people-list">' + list + '</ul>' : (unpaid ? '<p>No unpaid rent for this selection.</p>' : '<p>No tenants or monthly guests in this selection.</p>')}</section>
     <details class="empty add-card" id="add-person"${message || !tenants.length ? ' open' : ''}>
     <summary>Add monthly tenant or guest</summary>${form}</details>`
 }

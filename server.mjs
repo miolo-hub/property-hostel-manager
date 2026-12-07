@@ -10,7 +10,7 @@ import { renderPeople, renderTenant } from './people.mjs'
 import { depositInput } from './deposits.mjs'
 import { buildMoney, correctionReason, expenseInput, expenseTargets } from './money.mjs'
 import { renderMoney } from './money-views.mjs'
-import { homeAttention, monthSnapshot, monthlyReport, reportInputs } from './reports.mjs'
+import { homeAttention, monthlyDue, monthSnapshot, monthlyReport, reportInputs } from './reports.mjs'
 import { exportReport, renderHome, renderReport } from './report-views.mjs'
 import { stayInput, stayStatus } from './stays.mjs'
 import { renderStay, renderStays } from './stay-views.mjs'
@@ -59,8 +59,20 @@ function peopleResponse(store, path, query, today, fields) {
   const rawMonth = query.get('month') ?? ''
   let month = validMonth(rawMonth) ? rawMonth : currentMonth
   const route = /^\/people\/(\d+)(?:\/(payments|rent|move-out|deposit))?$/.exec(path)
-  const locations = availableLocations(store.list())
-  const index = (message, status = 200) => ({ status, html: renderPeople(store.rent.list(), locations, today, message) })
+  const properties = store.list()
+  const selected = Number(query.get('property')) || 0
+  const propertyId = properties.some(property => property.id === selected) ? selected : 0
+  const locations = availableLocations(properties)
+  const index = (message, status = 200) => {
+    const scoped = availableLocations(properties.filter(property => !propertyId || property.id === propertyId))
+    const unpaid = query.get('rent') === 'unpaid'
+    const keys = new Set(scoped.map(location => location.key))
+    const scopedTenants = store.rent.list().filter(tenant => !propertyId || keys.has(tenant.location))
+    const tenants = scopedTenants
+      .map(tenant => unpaid ? { ...tenant, due: monthlyDue(store.rent.profile(tenant.id), month)?.balance ?? 0 } : tenant)
+      .filter(tenant => !unpaid || tenant.due > 0)
+    return { status, html: renderPeople(tenants, scoped, today, message, { properties, propertyId, unpaid, month, scopedTenants }) }
+  }
   if (path === '/people') {
     if (!fields) return index()
     try {
@@ -396,7 +408,8 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth } = 
 
 
     const pageContent = path === '/properties' ? renderProperties(properties, '', states, date,
-      Object.hasOwn(availabilityFilters, filter) ? filter : '', currentDate) : undefined
+      Object.hasOwn(availabilityFilters, filter) ? filter : '', currentDate,
+      properties.find(property => property.id === Number(query.get('property')))?.id ?? 0) : undefined
     const content = stylesheet ? css : page ? render(page, pageContent) : 'Page not found'
     respond(response, status, type, method === 'HEAD' ? undefined : content)
   })
