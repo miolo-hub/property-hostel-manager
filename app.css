@@ -32,3 +32,8 @@ input, select, textarea { width: 100%; min-height: 44px; padding: .45rem .6rem; 
 button.primary { border: 0; justify-self: start; cursor: pointer; }
 summary { cursor: pointer; min-height: 44px; padding-block: .6rem; }
 .spaces strong { display: inline; font-size: inherit; }
+
+.flat-area { padding: .75rem; margin-block: .6rem; border: 1px solid var(--line); border-radius: .5rem; }
+.flat-area h3 { margin: 0 0 .35rem; font-size: 1rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .65rem; }
+.flat-area small { color: var(--green); font-weight: 600; }
+.spaces { padding-inline-start: 1.25rem; }

@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createStore } from './store.mjs'
-import { newProperty, newSpace, renderProperties } from './properties.mjs'
+import { newArea, newProperty, newSpace, renderProperties, vacantPlaces } from './properties.mjs'
 
 const css = readFileSync(new URL('./app.css', import.meta.url))
 const sections = [
@@ -51,15 +51,22 @@ export function createApp({ filename = ':memory:' } = {}) {
     const path = request.url.split('?')[0]
     const page = sections.find(([href]) => href === path)
     const spacePath = /^\/properties\/(\d+)\/spaces$/.exec(path)
-    if (method === 'POST' && (path === '/properties' || spacePath)) {
+    const areaPath = /^\/properties\/(\d+)\/spaces\/(\d+)\/areas$/.exec(path)
+    const propertyPath = spacePath || areaPath
+    if (method === 'POST' && (path === '/properties' || propertyPath)) {
       const { origin, host } = request.headers
       if (origin && origin !== 'http://' + host && origin !== 'https://' + host) {
         respond(response, 403, 'text/plain', 'Form origin does not match this app')
         return
       }
-      const property = spacePath && store.find(Number(spacePath[1]))
-      if (spacePath && !property) {
+      const property = propertyPath && store.find(Number(propertyPath[1]))
+      if (propertyPath && !property) {
         respond(response, 404, 'text/plain', 'Property not found')
+        return
+      }
+      const flatId = areaPath && Number(areaPath[2])
+      if (areaPath && (property.tracking !== 'flat' || !store.hasSpace(property.id, flatId))) {
+        respond(response, 404, 'text/plain', 'Flat not found')
         return
       }
       if (!request.headers['content-type']?.startsWith('application/x-www-form-urlencoded')) {
@@ -80,12 +87,17 @@ export function createApp({ filename = ':memory:' } = {}) {
         const fields = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()))
         let record
         try {
-          record = property ? newSpace(property, fields) : newProperty(fields)
+          record = areaPath ? newArea(fields) : property ? newSpace(property, fields) : newProperty(fields)
         } catch (error) {
           respond(response, 400, 'text/html', render(sections[1], renderProperties(store.list(), error.message)))
           return
         }
-        if (property) store.addSpace(property.id, record)
+        if (areaPath) {
+          if (!store.addArea(flatId, record)) {
+            respond(response, 400, 'text/html', render(sections[1], renderProperties(store.list(), 'An area with that name already exists in this flat.')))
+            return
+          }
+        } else if (property) store.addSpace(property.id, record)
         else store.addProperty(record)
         response.writeHead(303, { Location: '/properties' }).end()
       } catch (error) {
@@ -95,15 +107,15 @@ export function createApp({ filename = ':memory:' } = {}) {
       return
     }
     if (method !== 'GET' && method !== 'HEAD') {
-      response.writeHead(405, { Allow: path === '/properties' || spacePath ? 'GET, HEAD, POST' : 'GET, HEAD' }).end()
+      response.writeHead(405, { Allow: path === '/properties' || propertyPath ? 'GET, HEAD, POST' : 'GET, HEAD' }).end()
       return
     }
     const stylesheet = path === '/app.css'
     const status = page || stylesheet ? 200 : 404
     const type = stylesheet ? 'text/css' : page ? 'text/html' : 'text/plain'
     const properties = ['/', '/properties'].includes(path) && method === 'GET' ? store.list() : []
-    const vacancies = properties.flatMap(property => property.spaces)
-      .reduce((total, space) => total + (space.beds.length || 1), 0)
+    const vacancies = properties.reduce((total, property) =>
+      total + property.spaces.reduce((count, space) => count + vacantPlaces(property, space), 0), 0)
     const pageContent = path === '/properties' ? renderProperties(properties) : undefined
     const content = stylesheet ? css : page ? render(page, pageContent, vacancies) : 'Page not found'
     respond(response, status, type, method === 'HEAD' ? undefined : content)

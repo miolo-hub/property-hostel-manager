@@ -1,6 +1,6 @@
 # Property & Hostel Manager
 
-A mobile-friendly owner app for rentals, godowns and PG hostels. Add rental buildings, godowns and hostels from Properties, then add units, rooms or beds. Records are saved in property-manager.sqlite. Set PROPERTY_DB to use a different database path.
+A mobile-friendly owner app for rentals, godowns and PG hostels. Add rental buildings, godowns and hostels from Properties, then add units, rooms or beds. For apartment-style hostels, choose Flats with named areas and add beds under each hall, bedroom or kitchen. Records are saved in property-manager.sqlite. Set PROPERTY_DB to use a different database path.
 
 Run with Node.js 24 or newer.
 
