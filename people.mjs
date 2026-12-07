@@ -1,0 +1,72 @@
+import { dueDate, methods, rentForMonth } from './rent.mjs'
+import { escapeHtml as escape } from './properties.mjs'
+
+const formatMoney = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2, minimumFractionDigits: 0 })
+const money = paise => formatMoney.format(paise / 100)
+const formatMonth = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const monthLabel = month => formatMonth.format(new Date(month + '-01T00:00:00Z'))
+const methodOptions = Object.entries(methods).map(([key, label]) => '<option value="' + key + '">' + label + '</option>').join('')
+const dateInput = (name, label, value) => '<label>' + label + ' <input type="date" name="' + name + '" required value="' + value + '"></label>'
+const amountInput = (name, label, required = false) => '<label>' + label + ' <input name="' + name + '" inputmode="decimal" maxlength="12"' + (required ? ' required' : '') + '></label>'
+const alert = message => message ? '<p role="alert">' + escape(message) + '</p>' : ''
+
+export function renderPeople(tenants, locations, today, message) {
+  const names = new Map(locations.map(location => [location.key, location.label]))
+  const taken = new Set(tenants.filter(tenant => !tenant.movedOut).map(tenant => tenant.location))
+  const options = locations.filter(location => !taken.has(location.key))
+    .map(({ key, label }) => '<option value="' + key + '">' + escape(label) + '</option>').join('')
+  const list = tenants.map(tenant =>
+    '<li><a href="/people/' + tenant.id + '">' + escape(tenant.name) + '</a> · ' + escape(names.get(tenant.location) ?? 'Space unavailable') + '</li>'
+  ).join('')
+  const form = options ? `<form method="post" action="/people">
+    <label>Name <input name="name" required maxlength="100" autocomplete="name"></label>
+    <label>Phone <input type="tel" name="phone" required maxlength="25"></label>
+    <label>Unit, room or bed <select name="location" required><option value="">Choose a vacant space</option>${options}</select></label>
+    ${dateInput('moveIn', 'Move-in date', today)}
+    ${amountInput('rent', 'Monthly rent (₹)', true)}
+    <label>Rent due day <input name="dueDay" type="number" min="1" max="31" value="5" required></label>
+    ${amountInput('deposit', 'Refundable deposit (₹)')}
+    <label>Notes (optional) <textarea name="notes" maxlength="1000"></textarea></label>
+    <details><summary>Rent already paid in advance</summary>
+    <label>Future month <input type="month" name="advanceMonth"></label>
+    ${amountInput('advanceAmount', 'Advance amount (₹)')}
+    <label>Advance payment method <select name="advanceMethod">${methodOptions}</select></label>
+    </details><button class="primary">Save tenant</button>
+  </form>` : '<p>Add a vacant unit, room or bed in <a href="/properties">Properties</a> first.</p>'
+  return `${alert(message)}<section class="empty"><h2>Add monthly tenant or guest</h2>${form}</section>
+    <section class="empty"><h2>Tenants and guests</h2>${list ? '<ul>' + list + '</ul>' : '<p>No tenants or monthly guests yet.</p>'}</section>`
+}
+
+export function renderTenant(tenant, location, month, today, message) {
+  const path = '/people/' + tenant.id
+  const rent = rentForMonth(tenant.terms, month)
+  const paid = tenant.payments.filter(payment => payment.month === month).reduce((sum, payment) => sum + payment.amount, 0)
+  const rows = tenant.payments.map(payment => `<li>${monthLabel(payment.month)} · ${money(payment.amount)} ·
+    ${methods[payment.method]} · ${payment.date}${payment.month > payment.date.slice(0, 7) ? ' · Rent paid in advance' : ''}</li>`).join('')
+  const paymentForm = `<form method="post" action="${path}/payments">
+    ${dateInput('date', 'Payment date', today)}
+    <label>Method <select name="method">${methodOptions}</select></label>
+    <label>Month covered <input name="month" type="month" required value="${month}"></label>
+    ${amountInput('amount', 'Amount for this month (₹)', true)}
+    <details><summary>Cover more months</summary>
+    <label>Second month <input name="secondMonth" type="month"></label>
+    ${amountInput('secondAmount', 'Amount for second month (₹)')}
+    <label>Third month <input name="thirdMonth" type="month"></label>
+    ${amountInput('thirdAmount', 'Amount for third month (₹)')}
+    </details><button class="primary">Save payment</button></form>`
+  return `${alert(message)}<p><a href="/people">All tenants and guests</a></p>
+  <section class="empty"><h2>${escape(tenant.name)}</h2>
+  <p>${escape(location ?? 'Space unavailable')} · ${escape(tenant.phone)}</p>
+  <p>Move-in date ${tenant.moveIn} · Refundable deposit ${money(tenant.deposit)}</p>
+  ${tenant.notes ? '<p>' + escape(tenant.notes) + '</p>' : ''}
+  <form method="get" action="${path}"><label>Show rent month <input name="month" type="month" value="${month}" required></label>
+  <button class="primary">View month</button></form>
+  <h3>${monthLabel(month)}</h3>
+  <p>${rent ? 'Due ' + dueDate(month, tenant.dueDay, tenant.moveIn) + ' · Rent ' + money(rent) +
+    ' · Paid ' + money(paid) + ' · ' + (rent === paid ? 'Paid up' : 'Still due ' + money(rent - paid)) : 'No rent scheduled'}</p></section>
+  <section class="empty"><h2>Record rent payment</h2>${paymentForm}</section>
+  <section class="empty"><h2>Payment history</h2>${rows ? '<ul>' + rows + '</ul>' : '<p>No payments yet.</p>'}</section>
+  <section class="empty"><details><summary>Change rent for a future month</summary>
+  <form method="post" action="${path}/rent"><label>Effective month <input type="month" name="month" required></label>
+  ${amountInput('rent', 'New monthly rent (₹)', true)}<button class="primary">Save new rent</button></form></details></section>`
+}

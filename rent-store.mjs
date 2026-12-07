@@ -1,0 +1,81 @@
+import { rentForMonth } from './rent.mjs'
+
+export function createRentStore(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS monthly_tenants (
+    id INTEGER PRIMARY KEY, location TEXT NOT NULL, data TEXT NOT NULL, moved_out TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS monthly_active_location ON monthly_tenants(location) WHERE moved_out IS NULL;
+  CREATE TABLE IF NOT EXISTS rent_terms (
+    tenant_id INTEGER NOT NULL REFERENCES monthly_tenants(id), month TEXT NOT NULL, rent INTEGER NOT NULL,
+    PRIMARY KEY (tenant_id, month)
+  );
+  CREATE TABLE IF NOT EXISTS rent_payments (
+    id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES monthly_tenants(id),
+    date TEXT NOT NULL, method TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS rent_allocations (
+    payment_id INTEGER NOT NULL REFERENCES rent_payments(id), month TEXT NOT NULL, amount INTEGER NOT NULL,
+    PRIMARY KEY (payment_id, month)
+  );`)
+  const tenants = db.prepare('SELECT * FROM monthly_tenants ORDER BY id DESC')
+  const tenant = db.prepare('SELECT * FROM monthly_tenants WHERE id = ?')
+  const terms = db.prepare('SELECT month, rent FROM rent_terms WHERE tenant_id = ? ORDER BY month')
+  const addTenant = db.prepare('INSERT INTO monthly_tenants (location, data) VALUES (?, ?) ON CONFLICT(location) WHERE moved_out IS NULL DO NOTHING')
+  const addTerm = db.prepare('INSERT INTO rent_terms (tenant_id, month, rent) VALUES (?, ?, ?)')
+  const insertPayment = db.prepare('INSERT INTO rent_payments (tenant_id, date, method) VALUES (?, ?, ?)')
+  const insertAllocation = db.prepare('INSERT INTO rent_allocations (payment_id, month, amount) VALUES (?, ?, ?)')
+  const payments = db.prepare(`SELECT p.id, p.date, p.method, a.month, a.amount FROM rent_payments p
+    JOIN rent_allocations a ON a.payment_id = p.id WHERE p.tenant_id = ? ORDER BY p.date DESC, p.id DESC, a.month`)
+  const sumForMonth = db.prepare(`SELECT COALESCE(SUM(a.amount), 0) AS total
+    FROM rent_allocations a JOIN rent_payments p ON p.id = a.payment_id WHERE p.tenant_id = ? AND a.month = ?`)
+  const anyPaidFrom = db.prepare(`SELECT 1 FROM rent_allocations a JOIN rent_payments p ON p.id = a.payment_id
+    WHERE p.tenant_id = ? AND a.month >= ? LIMIT 1`)
+  const decode = row => ({ ...JSON.parse(row.data), id: row.id, location: row.location, movedOut: row.moved_out })
+  function transaction(operation) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = operation()
+      db.exec('COMMIT')
+      return result
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
+  function recordPayment(id, payment) {
+    const schedule = terms.all(id)
+    for (const { month, amount } of payment.allocations) {
+      const remaining = rentForMonth(schedule, month) - sumForMonth.get(id, month).total
+      if (amount > remaining) throw new Error('An amount exceeds the rent still due for its month.')
+    }
+    const { lastInsertRowid } = insertPayment.run(id, payment.date, payment.method)
+    for (const { month, amount } of payment.allocations) insertAllocation.run(lastInsertRowid, month, amount)
+  }
+  return {
+    list: () => tenants.all().map(decode),
+    profile(id) {
+      const row = tenant.get(id)
+      return row && { ...decode(row), terms: terms.all(id), payments: payments.all(id) }
+    },
+    add(location, { rent, advance, ...record }) {
+      return transaction(() => {
+        const change = addTenant.run(location, JSON.stringify(record))
+        if (!change.changes) return null
+        const id = change.lastInsertRowid
+        addTerm.run(id, record.moveIn.slice(0, 7), rent)
+        if (advance) recordPayment(id, advance)
+        return id
+      })
+    },
+    pay: (id, payment) => transaction(() => recordPayment(id, payment)),
+    revise(id, month, rent, currentMonth) {
+      return transaction(() => {
+        const schedule = terms.all(id)
+        if (month <= currentMonth || month <= schedule.at(-1).month || anyPaidFrom.get(id, month)) {
+          throw new Error('Choose a later month with no payments already recorded for it or subsequent months.')
+        }
+        addTerm.run(id, month, rent)
+      })
+    },
+  }
+}

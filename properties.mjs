@@ -1,3 +1,5 @@
+import { locationKey } from './rent.mjs'
+
 const propertyTypes = { building: 'Rental building', godown: 'Godown', hostel: 'PG hostel', other: 'Other' }
 
 export function newProperty({ name = '', type, tracking = 'room', address = '', notes = '' }) {
@@ -20,7 +22,7 @@ export function newSpace(property, { name = '', floor = '', bedCount }) {
 }
 
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
-const escape = value => value.replace(/[&<>"']/g, character => entities[character])
+export const escapeHtml = value => value.replace(/[&<>"']/g, character => entities[character])
 
 
 export function newArea({ name = '', bedCount }) {
@@ -37,21 +39,22 @@ function makeBeds(bedCount) {
   return Array.from({ length: count }, (_, index) => 'Bed ' + (index + 1))
 }
 
-export function vacantPlaces(property, space) {
-  if (property.tracking === 'flat') {
-    return (space.areas ?? []).reduce((total, area) => total + area.beds.length, 0)
-  }
-  return space.beds.length || 1
+function status(occupied, spaceId, bedNumber, areaId) {
+  return occupied.has(locationKey(spaceId, bedNumber, areaId)) ? 'Occupied' : 'Vacant'
 }
 
-function renderBeds(beds) {
-  return '<ul>' + beds.map(bed => '<li>' + bed + ' · Vacant</li>').join('') + '</ul>'
+function renderBeds(beds, occupied, spaceId, areaId) {
+  return '<ul>' + beds.map((bed, index) =>
+    '<li>' + bed + ' · ' + status(occupied, spaceId, index + 1, areaId) + '</li>'
+  ).join('') + '</ul>'
 }
-
-function renderAreas(property, flat) {
-  const groups = flat.areas.map(area => `<section class="flat-area">
-    <h3>${escape(area.name)} <small>${area.beds.length} / ${area.beds.length} vacant</small></h3>
-    ${renderBeds(area.beds)}</section>`).join('')
+function renderAreas(property, flat, occupied) {
+  const groups = flat.areas.map(area => {
+    const count = area.beds.filter((_, index) => !occupied.has(locationKey(flat.id, index + 1, area.id))).length
+    return `<section class="flat-area">
+    <h3>${escapeHtml(area.name)} <small>${count} / ${area.beds.length} vacant</small></h3>
+    ${renderBeds(area.beds, occupied, flat.id, area.id)}</section>`
+  }).join('')
   return `${groups || '<p>No areas yet.</p>'}
     <details><summary>Add an area</summary><form method="post" action="/properties/${property.id}/spaces/${flat.id}/areas">
     <label>Area name <input name="name" placeholder="Hall, Bedroom 1 or Kitchen" required maxlength="100"></label>
@@ -59,21 +62,21 @@ function renderAreas(property, flat) {
     <button class="primary">Save area</button></form></details>`
 }
 
-export function renderProperties(properties, message = '') {
+export function renderProperties(properties, message = '', occupied = new Set()) {
   const cards = properties.map(property => {
     const hostel = property.type === 'hostel'
     const flat = property.tracking === 'flat'
     const noun = flat ? 'flat' : hostel ? 'room' : 'unit'
     const title = noun[0].toUpperCase() + noun.slice(1)
     const spaces = property.spaces.map(space =>
-      '<li><strong>' + escape(space.name) + '</strong>' +
-      (space.floor ? ' · ' + escape(space.floor) : '') +
-      (flat ? renderAreas(property, space) : space.beds.length ? renderBeds(space.beds) : ' · Vacant') +
+      '<li><strong>' + escapeHtml(space.name) + '</strong>' +
+      (space.floor ? ' · ' + escapeHtml(space.floor) : '') +
+      (flat ? renderAreas(property, space, occupied) : space.beds.length ? renderBeds(space.beds, occupied, space.id) : ' · ' + status(occupied, space.id)) +
       '</li>'
     ).join('')
-    return `<section class="empty"><h2>${escape(property.name)}</h2>
-    <p>${propertyTypes[property.type]}${property.address ? ' · ' + escape(property.address) : ''}</p>
-    ${property.notes ? '<p>' + escape(property.notes) + '</p>' : ''}
+    return `<section class="empty"><h2>${escapeHtml(property.name)}</h2>
+    <p>${propertyTypes[property.type]}${property.address ? ' · ' + escapeHtml(property.address) : ''}</p>
+    ${property.notes ? '<p>' + escapeHtml(property.notes) + '</p>' : ''}
     ${spaces ? '<ul class="spaces">' + spaces + '</ul>' : '<p>No spaces yet.</p>'}
     <details><summary>Add a ${noun}</summary>
     <form method="post" action="/properties/${property.id}/spaces">
@@ -82,7 +85,7 @@ export function renderProperties(properties, message = '') {
     <button class="primary">Save ${noun}</button></form></details></section>`
   }).join('')
   const options = Object.entries(propertyTypes).map(([type, label]) => '<option value="' + type + '">' + label + '</option>').join('')
-  return `${message ? '<p role="alert">' + escape(message) + '</p>' : ''}
+  return `${message ? '<p role="alert">' + escapeHtml(message) + '</p>' : ''}
   <section class="empty" id="add-property"><h2>Add property</h2>
   <form method="post" action="/properties">
     <label>Property name <input name="name" required maxlength="100"></label>

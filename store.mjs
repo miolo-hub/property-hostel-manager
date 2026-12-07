@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import { createRentStore } from './rent-store.mjs'
 
 export function createStore(filename = ':memory:') {
   const db = new DatabaseSync(filename)
@@ -26,6 +27,7 @@ export function createStore(filename = ':memory:') {
   const insertArea = db.prepare('INSERT INTO flat_areas (space_id, name_key, data) VALUES (?, ?, ?) ON CONFLICT (space_id, name_key) DO NOTHING')
   const decode = row => ({ ...JSON.parse(row.data), id: row.id })
   return {
+    rent: createRentStore(db),
     list: () => all.all().map(row => ({
       ...decode(row),
       spaces: spaces.all(row.id).map(space => ({
