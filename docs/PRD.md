@@ -516,3 +516,7 @@ The app is working well if the owner can:
 - Past payment and expense records remain visible if a tenant moves out.
 
 This structure keeps the daily work simple while covering the main risks: missed rent, unclear hostel availability, untracked short stays, deposit confusion and expenses on vacant properties.
+
+## Hostel flats with named areas
+
+For a 1BHK or 2BHK hostel, choose **Flats with named areas**. Add the flat number, then name its sleeping areas, such as Hall, Bedroom 1, Bedroom 2 or Kitchen. Each area has its own beds and vacancy count. Individual-room hostels can use **Whole room** or **Individual beds**. Booking and selected-date availability will use the specific area and bed for flat hostels.

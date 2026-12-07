@@ -65,3 +65,25 @@ test('cross-origin forms cannot modify local property records', async () => {
   assert.equal(response.status, 403)
   assert.doesNotMatch(await (await fetch(base + '/properties')).text(), /Unwanted property/)
 })
+
+test('a hostel flat groups beds and vacancies by named area', async () => {
+  const post = (path, fields) => fetch(base + path, {
+    method: 'POST', redirect: 'manual', body: new URLSearchParams(fields),
+  })
+  assert.equal((await post('/properties', { name: 'Apartment PG', type: 'hostel', tracking: 'flat' })).status, 303)
+  const page = await (await fetch(base + '/properties')).text()
+  const [, propertyPath] = page.match(/action="(\/properties\/\d+\/spaces)"[^>]*>\s*<label>Flat name/)
+  assert.equal((await post(propertyPath, { name: '101' })).status, 303)
+  const flatPage = await (await fetch(base + '/properties')).text()
+  const [, areasPath] = flatPage.match(/action="(\/properties\/\d+\/spaces\/\d+\/areas)"/)
+  for (const [name, bedCount] of [['Hall', '2'], ['Bedroom 1', '3'], ['Bedroom 2', '1'], ['Kitchen', '1']]) {
+    assert.equal((await post(areasPath, { name, bedCount })).status, 303)
+  }
+  assert.equal((await post(areasPath, { name: 'hALL', bedCount: '2' })).status, 400)
+  assert.equal((await post(areasPath, { name: 'Balcony', bedCount: '0' })).status, 400)
+  const propertyHtml = await (await fetch(base + '/properties')).text()
+  for (const label of ['Hall', 'Bedroom 1', 'Bedroom 2', 'Kitchen']) assert.match(propertyHtml, new RegExp(label))
+  assert.match(propertyHtml, /2 \/ 2 vacant/)
+  assert.match(propertyHtml, /3 \/ 3 vacant/)
+  assert.match(await (await fetch(base)).text(), /0 \/ 9<\/strong>/)
+})
