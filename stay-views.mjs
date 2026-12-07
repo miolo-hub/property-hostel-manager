@@ -1,4 +1,5 @@
 import { escapeHtml as escape } from './properties.mjs'
+import { depositFields, depositView } from './deposit-views.mjs'
 
 const moneyFormat = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2, minimumFractionDigits: 0 })
 const money = value => moneyFormat.format(value / 100)
@@ -38,7 +39,7 @@ export function renderStays(stays, locations, fields = {}, message = '', alterna
   <section class="empty"><h2>Stay history</h2>${history ? '<ul>' + history + '</ul>' : '<p>No stays yet.</p>'}</section>`
 }
 
-export function renderStay(stay, location, message = '') {
+export function renderStay(stay, location, today, message = '') {
   const path = '/people/stays/' + stay.id
   const settlement = stay.settlement ?? { received: 0, extra: 0, refund: 0, deduction: 0 }
   const balance = stay.total + settlement.extra - stay.received - settlement.received
@@ -47,16 +48,16 @@ export function renderStay(stay, location, message = '') {
     <p>${escape(location)} · ${escape(stay.phone)}</p><p>${label[stay.state]}</p>
     <p>Check-in ${stay.checkIn.replace('T', ' ')} · Checkout ${stay.checkOut.replace('T', ' ')}</p>
     <p>Stay charge ${money(stay.total)} · Received ${money(stay.received + settlement.received)} · Still due ${money(balance)}</p>
-    <p>Refundable deposit ${money(stay.deposit)} · Still held ${money(stay.deposit - settlement.refund - settlement.deduction)}</p>
+    <p>Refundable deposit ${money(stay.deposit)}</p>
     ${stay.settlement ? '<p>Extra charge ' + money(settlement.extra) + ' · Refund paid ' + money(settlement.refund) +
       ' · Deduction ' + money(settlement.deduction) + (settlement.reason ? ' · ' + escape(settlement.reason) : '') + '</p>' : ''}
     ${stay.state === 'reserved' ? '<form method="post" action="' + path + '/check-in"><button class="primary">Check in guest</button></form>' : ''}
     ${stay.state === 'occupied' ? `<details><summary>Check out guest</summary><form method="post" action="${path}/check-out">
       ${amount('received', 'Payment at checkout (₹)')}${amount('extra', 'Extra charge (₹)')}
-      ${amount('refund', 'Deposit refund (₹)')}${amount('deduction', 'Deposit deduction (₹)')}
-      <label>Deduction reason <input name="reason" maxlength="300"></label>
+
+      ${depositFields()}
       <button class="primary">Complete checkout</button></form></details>` : ''}
     ${stay.state !== 'closed' ? `<details><summary>Extend stay</summary><form method="post" action="${path}/extend">
       ${time('checkOut', 'New checkout date and time', stay.checkOut)}<button class="primary">Save new checkout</button></form></details>` : ''}
-  </section>`
+  </section>${depositView(stay.deposit, stay.deposits, path, today, stay.state === 'closed')}`
 }

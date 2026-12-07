@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { createStore } from './store.mjs'
 import { availableLocations, dayInIndia, parsePaise, paymentInput, tenantInput, validDate, validMonth } from './rent.mjs'
 import { renderPeople, renderTenant } from './people.mjs'
+import { depositInput } from './deposits.mjs'
 import { stayInput, stayStatus } from './stays.mjs'
 import { renderStay, renderStays } from './stay-views.mjs'
 import { availabilityFilters, newArea, newProperty, newSpace, renderProperties } from './properties.mjs'
@@ -55,7 +56,7 @@ function peopleResponse(store, path, query, today, fields) {
   const currentMonth = today.slice(0, 7)
   const rawMonth = query.get('month') ?? ''
   let month = validMonth(rawMonth) ? rawMonth : currentMonth
-  const route = /^\/people\/(\d+)(?:\/(payments|rent))?$/.exec(path)
+  const route = /^\/people\/(\d+)(?:\/(payments|rent|move-out|deposit))?$/.exec(path)
   const locations = availableLocations(store.list())
   const index = (message, status = 200) => ({ status, html: renderPeople(store.rent.list(), locations, today, message) })
   if (path === '/people') {
@@ -77,7 +78,11 @@ function peopleResponse(store, path, query, today, fields) {
   const profile = (message, status = 200) => ({ status, html: renderTenant(tenant, label, month, today, message) })
   if (!fields) return profile()
   try {
-    if (route[2] === 'payments') store.rent.pay(id, paymentInput(fields, today))
+    if (route[2] === 'move-out' || route[2] === 'deposit') {
+      const entry = depositInput(fields, today, tenant.movedOut ?? tenant.moveIn)
+      if (route[2] === 'move-out') store.rent.close(id, entry)
+      else store.rent.settleDeposit(id, entry)
+    } else if (route[2] === 'payments') store.rent.pay(id, paymentInput(fields, today))
     else {
       const rent = parsePaise(fields.rent)
       if (!validMonth(fields.month) || !rent) throw new Error('Enter a future month and a positive rent amount.')
@@ -108,19 +113,19 @@ function stayResponse(store, path, today, fields) {
       return index(error.message, 400)
     }
   }
-  const [, rawId, action] = /^\/people\/stays\/(\d+)(?:\/(check-in|check-out|extend))?$/.exec(path)
+  const [, rawId, action] = /^\/people\/stays\/(\d+)(?:\/(check-in|check-out|extend|deposit))?$/.exec(path)
   const id = Number(rawId)
   const stay = store.stays.profile(id)
   if (!stay || Boolean(action) !== Boolean(fields)) return { status: 404 }
   const location = locations.find(item => item.key === stay.location)?.label ?? 'Space unavailable'
-  const profile = (message, status = 200) => ({ status, html: renderStay(stay, location, message) })
+  const profile = (message, status = 200) => ({ status, html: renderStay(stay, location, today, message) })
   if (!fields) return profile()
   try {
     if (action === 'check-in') store.stays.checkIn(id, today)
+    if (action === 'deposit') store.stays.settleDeposit(id, depositInput(fields, today, stay.departed))
     if (action === 'check-out') store.stays.checkOut(id, today, {
       received: parsePaise(fields.received || '0'), extra: parsePaise(fields.extra || '0'),
-      refund: parsePaise(fields.refund || '0'), deduction: parsePaise(fields.deduction || '0'),
-      reason: (fields.reason ?? '').trim(),
+      ...depositInput({ ...fields, date: today }, today, stay.arrived),
     })
     if (action === 'extend' && !store.stays.extend(id, fields.checkOut ?? '', today)) {
       return profile('This room or bed has another booking during the extension.', 409)
@@ -162,8 +167,8 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
     const method = request.method
     const [path, queryString] = request.url.split('?')
     const query = new URLSearchParams(queryString)
-    const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent))?)?$/.test(path)
-    const stayPath = /^\/people\/stays(?:\/\d+(?:\/(?:check-in|check-out|extend))?)?$/.test(path)
+    const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent|move-out|deposit))?)?$/.test(path)
+    const stayPath = /^\/people\/stays(?:\/\d+(?:\/(?:check-in|check-out|extend|deposit))?)?$/.test(path)
     const page = sections.find(([href]) => href === path)
     const spacePath = /^\/properties\/(\d+)\/spaces$/.exec(path)
     const areaPath = /^\/properties\/(\d+)\/spaces\/(\d+)\/areas$/.exec(path)
