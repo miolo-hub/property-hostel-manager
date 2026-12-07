@@ -13,6 +13,8 @@ test('hosted mode requires a volume and owner credentials', () => {
   }), /password/i)
   assert.equal(config.host, '0.0.0.0')
   assert.equal(config.port, 8080)
+  assert.equal(config.secureCookies, true)
+  assert.match(config.accountsDir, /data[\\/]accounts$/)
   assert.match(config.filename, /data[\\/]property-manager.sqlite$/)
 })
 

@@ -70,6 +70,7 @@ public final class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         browser.setWebViewClient(new OwnerClient());
         browser.setDownloadListener((url, userAgent, disposition, mime, size) -> offerExport(url));
@@ -180,14 +181,15 @@ public final class MainActivity extends Activity {
         String name = HostedOrigin.reportName(address);
         if (name == null || busy || pendingReport != null) return;
         String credentials = authorization;
-        if (credentials == null) {
+        String sessionCookies = CookieManager.getInstance().getCookie(address);
+        if (credentials == null && (sessionCookies == null || sessionCookies.isEmpty())) {
             Toast.makeText(this, "Sign in before exporting a report.", Toast.LENGTH_LONG).show();
             return;
         }
         busy = true;
         exports.execute(() -> {
             try {
-                byte[] report = downloadReport(address, credentials);
+                byte[] report = downloadReport(address, credentials, sessionCookies);
                 runOnUiThread(() -> {
                     busy = false;
                     if (isFinishing() || isDestroyed()) return;
@@ -207,12 +209,13 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private byte[] downloadReport(String address, String credentials) throws IOException {
+    private byte[] downloadReport(String address, String credentials, String sessionCookies) throws IOException {
         HttpsURLConnection connection = (HttpsURLConnection) new URL(address).openConnection();
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(15000);
         connection.setInstanceFollowRedirects(false);
-        connection.setRequestProperty("Authorization", credentials);
+        if (credentials != null) connection.setRequestProperty("Authorization", credentials);
+        if (sessionCookies != null && !sessionCookies.isEmpty()) connection.setRequestProperty("Cookie", sessionCookies);
         try {
             String mime = connection.getContentType();
             if (connection.getResponseCode() != 200 || mime == null || !mime.startsWith("text/csv")) {
