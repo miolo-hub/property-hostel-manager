@@ -41,3 +41,27 @@ test('stylesheet is served and unknown routes return 404', async () => {
   assert.equal((await fetch(base + '/unknown')).status, 404)
   assert.equal((await fetch(base, { method: 'POST' })).status, 405)
 })
+
+test('property and space forms save records and escape user text', async () => {
+  const post = (path, fields) => fetch(base + path, {
+    method: 'POST', redirect: 'manual', body: new URLSearchParams(fields),
+  })
+  const property = await post('/properties', { name: '<Sai PG>', type: 'hostel', tracking: 'bed' })
+  assert.equal(property.status, 303)
+  const space = await post('/properties/1/spaces', { name: '101', bedCount: '2' })
+  assert.equal(space.status, 303)
+  const html = await (await fetch(base + '/properties')).text()
+  assert.match(html, /&lt;Sai PG&gt;/)
+  assert.match(html, /Bed 2 · Vacant/)
+  assert.equal((await post('/properties/1/spaces', { name: '102', bedCount: '0' })).status, 400)
+  assert.equal((await post('/properties/999/spaces', { name: '102', bedCount: '1' })).status, 404)
+})
+
+test('cross-origin forms cannot modify local property records', async () => {
+  const response = await fetch(base + '/properties', {
+    method: 'POST', redirect: 'manual', headers: { Origin: 'https://example.org' },
+    body: new URLSearchParams({ name: 'Unwanted property', type: 'godown' }),
+  })
+  assert.equal(response.status, 403)
+  assert.doesNotMatch(await (await fetch(base + '/properties')).text(), /Unwanted property/)
+})

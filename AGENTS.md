@@ -16,7 +16,7 @@ This is a standalone mobile-friendly owner app. Read docs/PRD.md and check Linea
 - Write exact-amount tests for partial payments, advance allocation, deposits and reports. Test persistence and concurrent conflict handling when adding writes.
 
 ## Current implementation
-MIO-169 adds the dependency-free Node web foundation, five-section navigation, Home empty state, and HTTP smoke tests. See Linear for merge and next-task status.
+MIO-169 adds the dependency-free Node web foundation, five-section navigation, Home empty state, and HTTP smoke tests. MIO-170 adds property, unit, room and bed setup with local SQLite storage. Bookings and selected-date occupancy are implemented in the tenant and stay issues. See Linear for live status.
 
 ## Commands
 - npm start to serve locally at http://127.0.0.1:3000
