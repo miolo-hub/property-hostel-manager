@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createRentStore } from './rent-store.mjs'
 import { createStayStore } from './stay-store.mjs'
 import { createDepositStore } from './deposits.mjs'
+import { createExpenseStore } from './money.mjs'
 
 export function createStore(filename = ':memory:') {
   const db = new DatabaseSync(filename)
@@ -30,6 +31,7 @@ export function createStore(filename = ':memory:') {
   const decode = row => ({ ...JSON.parse(row.data), id: row.id })
   const deposits = createDepositStore(db)
   return {
+    expenses: createExpenseStore(db),
     rent: createRentStore(db, deposits),
     stays: createStayStore(db, deposits),
     list: () => all.all().map(row => ({

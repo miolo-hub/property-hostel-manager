@@ -1,4 +1,4 @@
-import { parsePaise, validDate } from './rent.mjs'
+import { methods, parsePaise, validDate } from './rent.mjs'
 
 const dayMs = 86_400_000
 export const stayTypes = { daily: 'Daily', monthly: 'Monthly' }
@@ -38,7 +38,8 @@ export function stayInput(fields) {
   const deposit = parsePaise(fields.deposit || '0')
   const total = stayCharge(checkIn, checkOut, stayType, rate)
   if (received > total) throw new Error('The amount received exceeds the stay charge.')
-  return { name, phone, checkIn, checkOut, stayType, location, rate, received, deposit, total }
+  const method = Object.hasOwn(methods, fields.method) ? fields.method : undefined
+  return { name, phone, method, checkIn, checkOut, stayType, location, rate, received, deposit, total }
 }
 
 export function stayStatus(stay, date, today) {

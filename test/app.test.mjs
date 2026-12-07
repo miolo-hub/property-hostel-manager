@@ -204,3 +204,38 @@ test('move-out frees the unit and preserves deposit, deductions and refund histo
   assert.match(profile, /₹4,000[\s\S]*₹6,000/)
   assert.match(await (await fetch(base + path + '?month=2027-01')).text(), /No rent scheduled/)
 })
+
+test('Money records vacant-unit expenses, shared expenses and audit history', async () => {
+  const post = (path, fields) => fetch(base + path, { method: 'POST', redirect: 'manual', body: new URLSearchParams(fields) })
+  const page = await (await fetch(base + '/money')).text()
+  const [, property] = page.match(/value="(\d+)">Monthly Building<\/option>/)
+  const [, target] = page.match(/value="([^"]+)">Monthly Building · House 201<\/option>/)
+  const details = { property, target, date: '2026-12-07', amount: '1250.50', category: 'electricity', method: 'upi', note: 'Repair meter' }
+  assert.equal((await post('/money/expenses', details)).status, 303)
+  assert.equal((await post('/money/expenses', { ...details, amount: '800', target: '', category: 'groceries', note: 'Shared supplies' })).status, 303)
+  assert.equal((await post('/money/expenses', { ...details, property: '999' })).status, 400)
+  const entries = await (await fetch(base + '/money?tab=spent')).text()
+  assert.match(entries, /Repair meter[\s\S]*Vacant-space cost/)
+  assert.match(entries, /Shared supplies/)
+  const [, correction] = entries.match(/Repair meter[\s\S]*?action="(\/money\/expenses\/\d+\/correct)"/)
+  assert.equal((await post(correction, { ...details, amount: '1000', reason: 'Wrong amount' })).status, 303)
+  const corrected = await (await fetch(base + '/money?tab=spent')).text()
+  assert.match(corrected, /₹1,000/)
+  assert.match(corrected, /Corrected · Wrong amount/)
+  const income = await (await fetch(base + '/money?tab=received')).text()
+  assert.match(income, /Ravi[\s\S]*Rent/)
+  assert.match(income, /Refundable deposit/)
+})
+
+test('correcting a rent payment reopens its balance and preserves the original history', async () => {
+  const income = await (await fetch(base + '/money?tab=received')).text()
+  const [, tenantPath] = income.match(/href="(\/people\/\d+)">Anu<\/a> · Rent/)
+  const [, path] = income.match(/action="(\/money\/rent\/\d+\/correct)"/)
+  const post = () => fetch(base + path, {
+    method: 'POST', redirect: 'manual', body: new URLSearchParams({ reason: 'Duplicate entry' }),
+  })
+  assert.equal((await post()).status, 303)
+  assert.equal((await post()).status, 400)
+  assert.match(await (await fetch(base + '/money?tab=received')).text(), /Corrected · Duplicate entry/)
+  assert.match(await (await fetch(base + tenantPath + '?month=2027-01')).text(), /Paid ₹0 · Still due ₹5,000/)
+})
