@@ -24,7 +24,7 @@ export function renderStays(stays, locations, fields = {}, message = '', alterna
   ${alternatives.length ? '<section class="empty"><h2>Available spaces</h2><ul>' +
     alternatives.map(location => '<li>' + escape(location.label) + '</li>').join('') + '</ul></section>' : ''}
   <p><a href="/people">Monthly tenants and guests</a></p>
-  <section class="empty"><h2>Add hostel stay</h2>
+  <section class="empty" id="book-stay"><h2>Add hostel stay</h2>
   ${options ? `<form method="post" action="/people/stays" id="stay-form">
     <label>Guest phone <input name="phone" type="tel" list="returning-guests" required maxlength="25" value="${old('phone')}"></label>
     <datalist id="returning-guests">${guestOptions}</datalist>
@@ -48,14 +48,14 @@ export function renderStay(stay, location, today, message = '') {
   const balance = stay.total + settlement.extra - stay.received - settlement.received
   return `<p><a href="/people/stays">All hostel stays</a></p>${alert(message)}
   <section class="empty"><h2>${escape(stay.name)}</h2>
-    <p>${escape(location)} · ${escape(stay.phone)}</p><p>${label[stay.state]}</p>
+    <p>${escape(location)} · ${escape(stay.phone)}</p><p>${label[stay.state]}</p>${stay.state === 'occupied' ? '<p><a class="primary" href="#checkout">Check out guest</a></p>' : ''}
     <p>Check-in ${stay.checkIn.replace('T', ' ')} · Checkout ${stay.checkOut.replace('T', ' ')}</p>
     <p>Stay charge ${money(stay.total)} · Received ${money(stay.received + settlement.received)} · Still due ${money(balance)}</p>
     <p>Refundable deposit ${money(stay.deposit)}</p>
     ${stay.settlement ? '<p>Extra charge ' + money(settlement.extra) + ' · Refund paid ' + money(settlement.refund) +
       ' · Deduction ' + money(settlement.deduction) + (settlement.reason ? ' · ' + escape(settlement.reason) : '') + '</p>' : ''}
     ${stay.state === 'reserved' ? '<form method="post" action="' + path + '/check-in"><button class="primary">Check in guest</button></form>' : ''}
-    ${stay.state === 'occupied' ? `<details><summary>Check out guest</summary><form method="post" action="${path}/check-out">
+    ${stay.state === 'occupied' ? `<details id="checkout"${message ? ' open' : ''}><summary>Check out guest</summary><p>Complete checkout to free this space.</p><form method="post" action="${path}/check-out">
       ${amount('received', 'Payment at checkout (₹)')}${methodSelect('paymentMethod')}${amount('extra', 'Extra charge (₹)')}
 
       ${depositFields()}
