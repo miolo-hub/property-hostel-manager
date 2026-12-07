@@ -2,6 +2,9 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createStore } from './store.mjs'
+import { authorizedOwner, deploymentConfig } from './deployment.mjs'
+
+export { deploymentConfig }
 import { availableLocations, dayInIndia, methods, parsePaise, paymentInput, tenantInput, validDate, validMonth } from './rent.mjs'
 import { renderPeople, renderTenant } from './people.mjs'
 import { depositInput } from './deposits.mjs'
@@ -221,11 +224,24 @@ function sendSection(response, result, head = false, section = sections[2]) {
   respond(response, result.status, 'text/html', head ? undefined : render(section, result.html))
 }
 
-export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
+export function createApp({ filename = ':memory:', today = dayInIndia, auth } = {}) {
   const store = createStore(filename)
+  const canRead = authorizedOwner(auth)
   const server = createServer(async (request, response) => {
+    response.setHeader('Cache-Control', 'no-store')
+    response.setHeader('Referrer-Policy', 'no-referrer')
+    response.setHeader('Content-Security-Policy', "frame-ancestors 'none'")
     const method = request.method
     const [path, queryString] = request.url.split('?')
+    if (path === '/healthz' && (method === 'GET' || method === 'HEAD')) {
+      respond(response, 200, 'text/plain', method === 'HEAD' ? undefined : 'ok')
+      return
+    }
+    if (!canRead(request.headers.authorization)) {
+      response.setHeader('WWW-Authenticate', 'Basic realm="Property and Hostel Manager", charset="UTF-8"')
+      respond(response, 401, 'text/plain', method === 'HEAD' ? undefined : 'Owner sign-in required')
+      return
+    }
     const query = new URLSearchParams(queryString)
     const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent|move-out|deposit))?)?$/.test(path)
     const stayPath = /^\/people\/stays(?:\/\d+(?:\/(?:check-in|check-out|extend|deposit))?)?$/.test(path)
@@ -369,6 +385,8 @@ export function createApp({ filename = ':memory:', today = dayInIndia } = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const port = Number(process.env.PORT ?? 3000)
-  createApp({ filename: process.env.PROPERTY_DB ?? 'property-manager.sqlite' }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port))
+  const config = deploymentConfig(process.env)
+  const server = createApp(config)
+  server.listen(config.port, config.host, () => console.log('Listening on port ' + config.port))
+  process.once('SIGTERM', () => server.close())
 }
