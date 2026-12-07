@@ -37,4 +37,17 @@ test('health is public and owner records and writes require authentication', asy
   assert.equal(owner.status, 200)
   assert.match(owner.headers.get('cache-control'), /no-store/)
   assert.match(await owner.text(), /Portfolio overview/)
+  const properties = await fetch(root + '/properties', { headers: { authorization } })
+  assert.equal(properties.headers.get('referrer-policy'), 'same-origin')
+  const save = (path, origin, fields) => fetch(root + path, {
+    method: 'POST', redirect: 'manual', headers: { authorization, origin }, body: new URLSearchParams(fields),
+  })
+  const fields = { name: 'Hostel Flat Forms', type: 'hostel', tracking: 'flat' }
+  assert.equal((await save('/properties', 'null', fields)).status, 403)
+  assert.equal((await save('/properties', 'https://external.invalid', fields)).status, 403)
+  assert.equal((await save('/properties', root, fields)).status, 303)
+  assert.equal((await save('/properties/1/spaces', root, { name: '101' })).status, 303)
+  assert.equal((await save('/properties/1/spaces/1/areas', root, { name: 'Hall', bedCount: '2' })).status, 303)
+  const saved = await fetch(root + '/properties', { headers: { authorization } })
+  assert.match(await saved.text(), /Hall[\s\S]*2 \/ 2 vacant/)
 })
