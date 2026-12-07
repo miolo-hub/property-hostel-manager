@@ -1,7 +1,7 @@
 import { transaction } from './db-transaction.mjs'
 import { stayCharge } from './stays.mjs'
 
-export function createStayStore(db) {
+export function createStayStore(db, deposits) {
   db.exec(`CREATE TABLE IF NOT EXISTS hostel_stays (
     id INTEGER PRIMARY KEY, location TEXT NOT NULL, check_in TEXT NOT NULL, check_out TEXT NOT NULL,
     state TEXT NOT NULL, arrived TEXT, departed TEXT, data TEXT NOT NULL
@@ -26,7 +26,13 @@ export function createStayStore(db) {
   })
   const blocked = (location, start, end, excluding = 0) =>
     Boolean(conflict.get(location, excluding, end, start) || tenancy.get(location, end, start))
-  function profile(id) { return decode(find.get(id)) }
+  function initialDeposit(stay) {
+    return stay.settlement ? [stay.settlement] : []
+  }
+  function profile(id) {
+    const stay = decode(find.get(id))
+    return stay && { ...stay, deposits: deposits.list('stay', id, initialDeposit(stay)) }
+  }
   return {
     list: () => list.all().map(decode),
     profile,
@@ -59,6 +65,13 @@ export function createStayStore(db) {
         if (deduction && !reason) throw new Error('Enter a reason for the deposit deduction.')
         const data = JSON.parse(row.data)
         departure.run(date, JSON.stringify({ ...data, settlement: { ...settlement, date } }), id)
+      })
+    },
+    settleDeposit(id, entry) {
+      return transaction(db, () => {
+        const stay = profile(id)
+        if (!stay.departed || entry.date < stay.departed) throw new Error('Check out the guest before settling the deposit.')
+        deposits.record('stay', id, stay.deposit, entry, initialDeposit(stay))
       })
     },
     extend(id, newEnd, today) {

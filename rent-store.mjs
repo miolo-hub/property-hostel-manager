@@ -1,7 +1,7 @@
 import { rentForMonth } from './rent.mjs'
 import { transaction } from './db-transaction.mjs'
 
-export function createRentStore(db) {
+export function createRentStore(db, deposits) {
   db.exec(`CREATE TABLE IF NOT EXISTS monthly_tenants (
     id INTEGER PRIMARY KEY, location TEXT NOT NULL, data TEXT NOT NULL, moved_out TEXT
   );
@@ -20,7 +20,9 @@ export function createRentStore(db) {
   );`)
   const tenants = db.prepare('SELECT * FROM monthly_tenants ORDER BY id DESC')
   const tenant = db.prepare('SELECT * FROM monthly_tenants WHERE id = ?')
+  const closeTenant = db.prepare('UPDATE monthly_tenants SET moved_out = ? WHERE id = ?')
   const terms = db.prepare('SELECT month, rent FROM rent_terms WHERE tenant_id = ? ORDER BY month')
+  const priorTenancy = db.prepare('SELECT 1 FROM monthly_tenants WHERE location = ? AND moved_out > ? LIMIT 1')
   const addTenant = db.prepare('INSERT INTO monthly_tenants (location, data) VALUES (?, ?) ON CONFLICT(location) WHERE moved_out IS NULL DO NOTHING')
   const addTerm = db.prepare('INSERT INTO rent_terms (tenant_id, month, rent) VALUES (?, ?, ?)')
   const insertPayment = db.prepare('INSERT INTO rent_payments (tenant_id, date, method) VALUES (?, ?, ?)')
@@ -33,8 +35,10 @@ export function createRentStore(db) {
     WHERE p.tenant_id = ? AND a.month >= ? LIMIT 1`)
   const decode = row => ({ ...JSON.parse(row.data), id: row.id, location: row.location, movedOut: row.moved_out })
   function recordPayment(id, payment) {
+    const movedOut = tenant.get(id).moved_out
     const schedule = terms.all(id)
     for (const { month, amount } of payment.allocations) {
+      if (movedOut && month > movedOut.slice(0, 7)) throw new Error('No rent is scheduled after the move-out month.')
       const remaining = rentForMonth(schedule, month) - sumForMonth.get(id, month).total
       if (amount > remaining) throw new Error('An amount exceeds the rent still due for its month.')
     }
@@ -45,12 +49,12 @@ export function createRentStore(db) {
     list: () => tenants.all().map(decode),
     profile(id) {
       const row = tenant.get(id)
-      return row && { ...decode(row), terms: terms.all(id), payments: payments.all(id) }
+      return row && { ...decode(row), terms: terms.all(id), payments: payments.all(id), deposits: deposits.list('tenant', id) }
     },
     add(location, { rent, advance, ...record }) {
       return transaction(db, () => {
         const booking = db.prepare("SELECT 1 FROM hostel_stays WHERE location = ? AND state != 'closed' AND check_out > ? LIMIT 1")
-        if (booking.get(location, record.moveIn + 'T00:00')) return null
+        if (booking.get(location, record.moveIn + 'T00:00') || priorTenancy.get(location, record.moveIn)) return null
         const change = addTenant.run(location, JSON.stringify(record))
         if (!change.changes) return null
         const id = change.lastInsertRowid
@@ -60,8 +64,25 @@ export function createRentStore(db) {
       })
     },
     pay: (id, payment) => transaction(db, () => recordPayment(id, payment)),
+    close(id, entry) {
+      return transaction(db, () => {
+        const record = decode(tenant.get(id))
+        if (record.movedOut) throw new Error('This tenant has already moved out.')
+        if (entry.date < record.moveIn) throw new Error('Move-out cannot be before move-in.')
+        deposits.record('tenant', id, record.deposit, entry)
+        closeTenant.run(entry.date, id)
+      })
+    },
+    settleDeposit(id, entry) {
+      return transaction(db, () => {
+        const record = decode(tenant.get(id))
+        if (!record.movedOut || entry.date < record.movedOut) throw new Error('Record move-out before settling the deposit.')
+        deposits.record('tenant', id, record.deposit, entry)
+      })
+    },
     revise(id, month, rent, currentMonth) {
       return transaction(db, () => {
+        if (tenant.get(id).moved_out) throw new Error('This tenant has moved out.')
         const schedule = terms.all(id)
         if (month <= currentMonth || month <= schedule.at(-1).month || anyPaidFrom.get(id, month)) {
           throw new Error('Choose a later month with no payments already recorded for it or subsequent months.')

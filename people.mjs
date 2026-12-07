@@ -1,5 +1,6 @@
 import { dueDate, methods, rentForMonth } from './rent.mjs'
 import { escapeHtml as escape } from './properties.mjs'
+import { depositFields, depositView } from './deposit-views.mjs'
 
 const formatMoney = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2, minimumFractionDigits: 0 })
 const money = paise => formatMoney.format(paise / 100)
@@ -39,7 +40,7 @@ export function renderPeople(tenants, locations, today, message) {
 
 export function renderTenant(tenant, location, month, today, message) {
   const path = '/people/' + tenant.id
-  const rent = rentForMonth(tenant.terms, month)
+  const rent = tenant.movedOut && month > tenant.movedOut.slice(0, 7) ? 0 : rentForMonth(tenant.terms, month)
   const paid = tenant.payments.filter(payment => payment.month === month).reduce((sum, payment) => sum + payment.amount, 0)
   const rows = tenant.payments.map(payment => `<li>${monthLabel(payment.month)} · ${money(payment.amount)} ·
     ${methods[payment.method]} · ${payment.date}${payment.month > payment.date.slice(0, 7) ? ' · Rent paid in advance' : ''}</li>`).join('')
@@ -57,7 +58,7 @@ export function renderTenant(tenant, location, month, today, message) {
   return `${alert(message)}<p><a href="/people">All tenants and guests</a></p>
   <section class="empty"><h2>${escape(tenant.name)}</h2>
   <p>${escape(location ?? 'Space unavailable')} · ${escape(tenant.phone)}</p>
-  <p>Move-in date ${tenant.moveIn} · Refundable deposit ${money(tenant.deposit)}</p>
+  <p>Move-in date ${tenant.moveIn}${tenant.movedOut ? ' · Moved out ' + tenant.movedOut : ''} · Refundable deposit ${money(tenant.deposit)}</p>
   ${tenant.notes ? '<p>' + escape(tenant.notes) + '</p>' : ''}
   <form method="get" action="${path}"><label>Show rent month <input name="month" type="month" value="${month}" required></label>
   <button class="primary">View month</button></form>
@@ -66,7 +67,11 @@ export function renderTenant(tenant, location, month, today, message) {
     ' · Paid ' + money(paid) + ' · ' + (rent === paid ? 'Paid up' : 'Still due ' + money(rent - paid)) : 'No rent scheduled'}</p></section>
   <section class="empty"><h2>Record rent payment</h2>${paymentForm}</section>
   <section class="empty"><h2>Payment history</h2>${rows ? '<ul>' + rows + '</ul>' : '<p>No payments yet.</p>'}</section>
+  ${depositView(tenant.deposit, tenant.deposits, path, today, Boolean(tenant.movedOut))}
+  ${tenant.movedOut ? '' : `<section class="empty"><details><summary>Move out</summary>
+  <form method="post" action="${path}/move-out">${dateInput('date', 'Move-out date', today)}
+  ${depositFields()}<button class="primary">Confirm move-out</button></form></details></section>
   <section class="empty"><details><summary>Change rent for a future month</summary>
   <form method="post" action="${path}/rent"><label>Effective month <input type="month" name="month" required></label>
-  ${amountInput('rent', 'New monthly rent (₹)', true)}<button class="primary">Save new rent</button></form></details></section>`
+  ${amountInput('rent', 'New monthly rent (₹)', true)}<button class="primary">Save new rent</button></form></details></section>`}`
 }

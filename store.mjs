@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createRentStore } from './rent-store.mjs'
 import { createStayStore } from './stay-store.mjs'
+import { createDepositStore } from './deposits.mjs'
 
 export function createStore(filename = ':memory:') {
   const db = new DatabaseSync(filename)
@@ -27,9 +28,10 @@ export function createStore(filename = ':memory:') {
   const listAreas = db.prepare('SELECT id, data FROM flat_areas WHERE space_id = ? ORDER BY id')
   const insertArea = db.prepare('INSERT INTO flat_areas (space_id, name_key, data) VALUES (?, ?, ?) ON CONFLICT (space_id, name_key) DO NOTHING')
   const decode = row => ({ ...JSON.parse(row.data), id: row.id })
+  const deposits = createDepositStore(db)
   return {
-    rent: createRentStore(db),
-    stays: createStayStore(db),
+    rent: createRentStore(db, deposits),
+    stays: createStayStore(db, deposits),
     list: () => all.all().map(row => ({
       ...decode(row),
       spaces: spaces.all(row.id).map(space => ({
