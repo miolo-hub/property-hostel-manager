@@ -25,3 +25,10 @@ a:focus-visible { outline: 3px solid #1371a5; outline-offset: -3px; }
   .overview { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
   nav { grid-template-columns: repeat(5, minmax(0, 8rem)); justify-content: center; }
 }
+form { display: grid; gap: .75rem; margin-top: .75rem; max-width: 30rem; }
+label { display: grid; gap: .25rem; }
+input, select, textarea, button { font: inherit; }
+input, select, textarea { width: 100%; min-height: 44px; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .4rem; }
+button.primary { border: 0; justify-self: start; cursor: pointer; }
+summary { cursor: pointer; min-height: 44px; padding-block: .6rem; }
+.spaces strong { display: inline; font-size: inherit; }

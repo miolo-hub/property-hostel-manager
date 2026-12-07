@@ -1,6 +1,8 @@
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { createStore } from './store.mjs'
+import { newProperty, newSpace, renderProperties } from './properties.mjs'
 
 const css = readFileSync(new URL('./app.css', import.meta.url))
 const sections = [
@@ -11,7 +13,7 @@ const sections = [
   ['/reports', 'Reports', 'Monthly summaries will appear here.'],
 ]
 
-function render(page) {
+function render(page, content, vacancies = 0) {
   const [path, label, description] = page
   const nav = sections.map(([href, name]) =>
     '<a href="' + href + '"' + (href === path ? ' aria-current="page"' : '') + '>' + name + '</a>'
@@ -20,10 +22,10 @@ function render(page) {
     <article><h2>Collected this month</h2><strong>₹0</strong></article>
     <article><h2>Still to collect</h2><strong>₹0</strong></article>
     <article><h2>Expenses this month</h2><strong>₹0</strong></article>
-    <article><h2>Occupied / vacant units</h2><strong>0 / 0</strong></article>
+    <article><h2>Occupied / vacant units</h2><strong>0 / ${vacancies}</strong></article>
   </section>
   <section class="empty"><h2>Add your first property</h2><p>Start with a rental building, godown or PG hostel.</p>
-  <a class="primary" href="/properties">Go to Properties</a></section>
+  <a class="primary" href="/properties#add-property">Go to Properties</a></section>
   <section class="activity"><h2>Recent activity</h2><p>Payments, expenses and check-ins will appear here.</p></section>`
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -31,30 +33,81 @@ function render(page) {
   <body><a class="skip" href="#main">Skip to content</a>
   <header><a href="/" class="brand">Property &amp; Hostel Manager</a></header>
   <main id="main"><h1>${path === '/' ? description : label}</h1>
-    ${path === '/' ? home : '<section class="empty"><p>' + description + '</p></section>'}
+    ${path === '/' ? home : content ?? '<section class="empty"><p>' + description + '</p></section>'}
   </main><nav aria-label="Main navigation">${nav}</nav></body></html>`
 }
 
-export function createApp() {
-  return createServer((request, response) => {
+function respond(response, status, type, body) {
+  response.writeHead(status, {
+    'Content-Type': type + '; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+  }).end(body)
+}
+
+export function createApp({ filename = ':memory:' } = {}) {
+  const store = createStore(filename)
+  const server = createServer(async (request, response) => {
     const method = request.method
-    if (method !== 'GET' && method !== 'HEAD') {
-      response.writeHead(405, { Allow: 'GET, HEAD' }).end()
-      return
-    }
     const path = request.url.split('?')[0]
     const page = sections.find(([href]) => href === path)
+    const spacePath = /^\/properties\/(\d+)\/spaces$/.exec(path)
+    if (method === 'POST' && (path === '/properties' || spacePath)) {
+      const property = spacePath && store.find(Number(spacePath[1]))
+      if (spacePath && !property) {
+        respond(response, 404, 'text/plain', 'Property not found')
+        return
+      }
+      if (!request.headers['content-type']?.startsWith('application/x-www-form-urlencoded')) {
+        respond(response, 415, 'text/plain', 'Expected a form submission')
+        return
+      }
+      try {
+        let size = 0
+        const chunks = []
+        for await (const chunk of request) {
+          size += chunk.length
+          if (size <= 16384) chunks.push(chunk)
+        }
+        if (size > 16384) {
+          respond(response, 413, 'text/plain', 'Form is too large')
+          return
+        }
+        const fields = Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()))
+        let record
+        try {
+          record = property ? newSpace(property, fields) : newProperty(fields)
+        } catch (error) {
+          respond(response, 400, 'text/html', render(sections[1], renderProperties(store.list(), error.message)))
+          return
+        }
+        if (property) store.addSpace(property.id, record)
+        else store.addProperty(record)
+        response.writeHead(303, { Location: '/properties' }).end()
+      } catch (error) {
+        console.error(error)
+        respond(response, 500, 'text/plain', 'Could not save the record')
+      }
+      return
+    }
+    if (method !== 'GET' && method !== 'HEAD') {
+      response.writeHead(405, { Allow: path === '/properties' || spacePath ? 'GET, HEAD, POST' : 'GET, HEAD' }).end()
+      return
+    }
     const stylesheet = path === '/app.css'
     const status = page || stylesheet ? 200 : 404
     const type = stylesheet ? 'text/css' : page ? 'text/html' : 'text/plain'
-    response.writeHead(status, {
-      'Content-Type': type + '; charset=utf-8',
-      'X-Content-Type-Options': 'nosniff',
-    }).end(method === 'HEAD' ? undefined : stylesheet ? css : page ? render(page) : 'Page not found')
+    const properties = ['/', '/properties'].includes(path) && method === 'GET' ? store.list() : []
+    const vacancies = properties.flatMap(property => property.spaces)
+      .reduce((total, space) => total + (space.beds.length || 1), 0)
+    const pageContent = path === '/properties' ? renderProperties(properties) : undefined
+    const content = stylesheet ? css : page ? render(page, pageContent, vacancies) : 'Page not found'
+    respond(response, status, type, method === 'HEAD' ? undefined : content)
   })
+  server.once('close', store.close)
+  return server
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT ?? 3000)
-  createApp().listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port))
+  createApp({ filename: process.env.PROPERTY_DB ?? 'property-manager.sqlite' }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port))
 }
