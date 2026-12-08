@@ -23,20 +23,25 @@ export function renderPeople(tenants, locations, today, message, { properties, p
   const names = new Map(locations.map(location => [location.key, location.label]))
   const taken = new Set(scopedTenants.filter(tenant => !tenant.movedOut).map(tenant => tenant.location))
   const options = locations.filter(location => !taken.has(location.key))
-    .map(({ key, label }) => '<option value="' + key + '">' + escape(label) + '</option>').join('')
+    .map(({ key, label, propertyId: owner }) => '<option data-property="' + owner + '" value="' + key + '">' +
+      escape(label) + '</option>').join('')
   const list = tenants.map(tenant =>
     '<li><a href="/people/' + tenant.id + (unpaid ? '?month=' + month : '') + '">' + escape(tenant.name) + '</a> · ' + escape(names.get(tenant.location) ?? 'Space unavailable') + (unpaid ? ' · Still due ' + money(tenant.due) : '') + '</li>'
   ).join('')
   const propertyOptions = properties.map(property => '<option value="' + property.id + '"' +
     (property.id === propertyId ? ' selected' : '') + '>' + escape(property.name) + '</option>').join('')
+  const selected = propertyId || (properties.length === 1 ? properties[0].id : 0)
+  const bookingProperties = properties.map(property => '<option value="' + property.id + '"' +
+    (property.id === selected ? ' selected' : '') + '>' + escape(property.name) + '</option>').join('')
   const filters = `<form class="property-filter" method="get" action="/people">
     <label>Property or hostel <select name="property"><option value="">All properties</option>${propertyOptions}</select></label>
     <label>Rent status <select name="rent"><option value="">Everyone</option><option value="unpaid"${unpaid ? ' selected' : ''}>Unpaid rent</option></select></label>
     <label>Rent month <input name="month" type="month" value="${month}" required></label>
     <button class="primary">Apply filters</button></form>`
-  const form = options ? `<form method="post" action="/people">
+  const form = options ? `<form method="post" action="/people" data-tenant-form>
     <label>Name <input name="name" required maxlength="100" autocomplete="name"></label>
     ${contactFields()}
+    <label>Property or hostel <select name="propertyId" required><option value="">Choose a property or hostel</option>${bookingProperties}</select></label>
     <label>Unit, room or bed <select name="location" required><option value="">Choose a vacant space</option>${options}</select></label>
     ${dateInput('moveIn', 'Move-in date', today)}
     ${amountInput('rent', 'Monthly rent (₹)', true)}
@@ -79,9 +84,12 @@ export function renderTenant(tenant, location, month, today, message) {
   ${tenant.guardianPhone ? '<p>Parent or guardian phone · ' + escape(tenant.guardianPhone) + '</p>' : ''}
   ${tenant.aadhaarLastFour ? '<p>Aadhaar ending ' + escape(tenant.aadhaarLastFour) + '</p>' : ''}
   ${tenant.officeAddress ? '<p class="tenant-office-address">Office address · ' + escape(tenant.officeAddress) + '</p>' : ''}
-  <details id="tenant-details"><summary>Edit contact and ID details</summary>
+  <details id="tenant-details"><summary>Edit tenant details</summary>
     <form method="post" action="${path}/contact?month=${month}">
-      ${contactFields(tenant)}<button class="primary">Save details</button></form></details>
+      <label>Name <input name="name" required maxlength="100" value="${escape(tenant.name)}"></label>
+      ${contactFields(tenant)}
+      <label>Notes (optional) <textarea name="notes" maxlength="1000">${escape(tenant.notes ?? '')}</textarea></label>
+      <button class="primary">Save details</button></form></details>
   <div class="profile-actions"><a class="primary" href="#record-payment">Record payment</a>
   ${tenant.movedOut ? '<a class="secondary" href="/properties?status=available">View availability</a>' : '<a class="secondary" href="#move-out">Move out</a>'}</div>
   <p>Move-in date ${tenant.moveIn}${tenant.movedOut ? ' · Moved out ' + tenant.movedOut : ''} · Refundable deposit ${money(tenant.deposit)}</p>

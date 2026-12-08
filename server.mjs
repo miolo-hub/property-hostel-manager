@@ -79,7 +79,11 @@ function peopleResponse(store, path, query, today, fields) {
   if (path === '/people') {
     if (!fields) return index()
     try {
-      if (!locations.some(location => location.key === fields.location)) throw new Error('Choose an existing unit, room or bed.')
+      const location = locations.find(item => item.key === fields.location)
+      if (!location) throw new Error('Choose an existing unit, room or bed.')
+      if (Object.hasOwn(fields, 'propertyId') && Number(fields.propertyId) !== location.propertyId) {
+        throw new Error('Choose a unit, room or bed in the selected property or hostel.')
+      }
       const tenantId = store.rent.add(fields.location, tenantInput(fields, today))
       if (!tenantId) return index('This space already has a monthly tenant or a conflicting hostel reservation.', 409)
       return { redirect: '/people/' + tenantId }

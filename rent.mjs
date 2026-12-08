@@ -41,7 +41,12 @@ export function tenantContact(fields) {
   if (guardianPhone && !validPhone(guardianPhone)) throw new Error('Enter a valid parent or guardian phone number.')
   if (aadhaarLastFour && !/^\d{4}$/.test(aadhaarLastFour)) throw new Error('Enter only the last four digits of Aadhaar.')
   if (officeAddress.length > 500) throw new Error('Keep the office address to 500 characters.')
-  return { phone, guardianPhone, aadhaarLastFour, ...(Object.hasOwn(fields, 'officeAddress') ? { officeAddress } : {}) }
+  const name = fields.name?.trim()
+  const notes = fields.notes?.trim()
+  if (name !== undefined && (!name || name.length > 100)) throw new Error('Enter a name up to 100 characters.')
+  if (notes && notes.length > 1000) throw new Error('Keep tenant notes to 1,000 characters.')
+  return { phone, guardianPhone, aadhaarLastFour, ...(Object.hasOwn(fields, 'officeAddress') ? { officeAddress } : {}),
+    ...(name !== undefined ? { name } : {}), ...(notes !== undefined ? { notes } : {}) }
 }
 
 
@@ -87,12 +92,12 @@ export function availableLocations(properties) {
     const prefix = property.name + ' · ' + space.name
     if (property.tracking === 'flat') {
       return space.areas.flatMap(area => area.beds.map((bed, index) => ({
-        key: locationKey(space.id, index + 1, area.id), label: prefix + ' · ' + area.name + ' · ' + bed,
+        propertyId: property.id, key: locationKey(space.id, index + 1, area.id), label: prefix + ' · ' + area.name + ' · ' + bed,
       })))
     }
     if (space.beds.length) {
-      return space.beds.map((bed, index) => ({ key: locationKey(space.id, index + 1), label: prefix + ' · ' + bed }))
+      return space.beds.map((bed, index) => ({ propertyId: property.id, key: locationKey(space.id, index + 1), label: prefix + ' · ' + bed }))
     }
-    return [{ key: locationKey(space.id), label: prefix }]
+    return [{ propertyId: property.id, key: locationKey(space.id), label: prefix }]
   }))
 }
