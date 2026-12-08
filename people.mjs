@@ -14,7 +14,8 @@ const alert = message => message ? '<p role="alert">' + escape(message) + '</p>'
 function contactFields(tenant = {}) {
   return `<label>Phone <input type="tel" name="phone" required maxlength="25" value="${escape(tenant.phone ?? '')}"></label>
     <label>Parent or guardian phone (optional) <input type="tel" name="guardianPhone" maxlength="25" value="${escape(tenant.guardianPhone ?? '')}"></label>
-    <label>Aadhaar last four digits (optional) <input name="aadhaarLastFour" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="${escape(tenant.aadhaarLastFour ?? '')}"></label>`
+    <label>Aadhaar last four digits (optional) <input name="aadhaarLastFour" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="${escape(tenant.aadhaarLastFour ?? '')}"></label>
+    <label>Office address (optional) <textarea name="officeAddress" maxlength="500" rows="2">${escape(tenant.officeAddress ?? '')}</textarea></label>`
 }
 
 
@@ -77,6 +78,7 @@ export function renderTenant(tenant, location, month, today, message) {
   <p>${escape(location ?? 'Space unavailable')} · ${escape(tenant.phone)}</p>
   ${tenant.guardianPhone ? '<p>Parent or guardian phone · ' + escape(tenant.guardianPhone) + '</p>' : ''}
   ${tenant.aadhaarLastFour ? '<p>Aadhaar ending ' + escape(tenant.aadhaarLastFour) + '</p>' : ''}
+  ${tenant.officeAddress ? '<p class="tenant-office-address">Office address · ' + escape(tenant.officeAddress) + '</p>' : ''}
   <details id="tenant-details"><summary>Edit contact and ID details</summary>
     <form method="post" action="${path}/contact?month=${month}">
       ${contactFields(tenant)}<button class="primary">Save details</button></form></details>

@@ -35,11 +35,13 @@ export function tenantContact(fields) {
   const phone = (fields.phone ?? '').trim()
   const guardianPhone = (fields.guardianPhone ?? '').trim()
   const aadhaarLastFour = (fields.aadhaarLastFour ?? '').trim()
+  const officeAddress = (fields.officeAddress ?? '').trim()
   const validPhone = value => /^[+\d][\d ()-]{6,24}$/.test(value) && value.replace(/\D/g, '').length >= 7
   if (!validPhone(phone)) throw new Error('Enter a valid tenant phone number.')
   if (guardianPhone && !validPhone(guardianPhone)) throw new Error('Enter a valid parent or guardian phone number.')
   if (aadhaarLastFour && !/^\d{4}$/.test(aadhaarLastFour)) throw new Error('Enter only the last four digits of Aadhaar.')
-  return { phone, guardianPhone, aadhaarLastFour }
+  if (officeAddress.length > 500) throw new Error('Keep the office address to 500 characters.')
+  return { phone, guardianPhone, aadhaarLastFour, ...(Object.hasOwn(fields, 'officeAddress') ? { officeAddress } : {}) }
 }
 
 
