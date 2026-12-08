@@ -361,7 +361,8 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth, acc
     const page = sections.find(([href]) => href === path)
     const spacePath = /^\/properties\/(\d+)\/spaces$/.exec(path)
     const areaPath = /^\/properties\/(\d+)\/spaces\/(\d+)\/areas$/.exec(path)
-    const propertyPath = spacePath || areaPath
+    const managePath = /^\/properties\/(\d+)\/spaces\/(\d+)(?:\/areas\/(\d+))?\/manage$/.exec(path)
+    const propertyPath = spacePath || areaPath || managePath
     if (method === 'POST' && (path === '/properties' || propertyPath || peoplePath || stayPath || moneyPath || remindersPath)) {
       if (!acceptsFormOrigin(request)) {
         respond(response, 403, 'text/plain', 'Form origin does not match this app')
@@ -398,6 +399,28 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth, acc
           }
           store.settings.setReminders(fields.enabled === 'on')
           response.writeHead(303, { Location: '/' }).end()
+          return
+        }
+        if (managePath) {
+          const space = Number(managePath[2])
+          const area = Number(managePath[3]) || 0
+          const name = (fields.name ?? '').trim()
+          const { operation } = fields
+          let result
+          if (property.tracking !== 'flat') result = { status: 404, message: 'Flat or area not found.' }
+          else if (operation === 'rename' && (!name || name.length > 100 || name.includes(String.fromCharCode(0)))) {
+            result = { status: 400, message: 'Enter a name up to 100 characters.' }
+          } else if (operation !== 'rename' && (operation !== 'delete' || fields.confirmed !== 'yes')) {
+            result = { status: 400, message: 'Confirm deletion before removing this space.' }
+          } else result = store.manageSpace(property.id, space, area, operation, name)
+          if (result.status === 303) {
+            const anchor = operation === 'delete' && !area ? '#property-' + property.id : '#space-' + space
+            response.writeHead(303, { Location: '/properties' + anchor }).end()
+          } else {
+            const date = today()
+            const listing = renderProperties(store.list(), result.message, spaceAssignments(store, date, date), date, '', date, property.id)
+            respond(response, result.status, 'text/html', render(sections[1], listing))
+          }
           return
         }
         let record
