@@ -32,6 +32,8 @@ export function stayInput(fields) {
   const phone = (fields.phone ?? '').trim()
   if (!name || name.length > 100) throw new Error('Enter a guest name up to 100 characters.')
   if (!/^[+\d][\d ()-]{6,24}$/.test(phone) || phone.replace(/\D/g, '').length < 7) throw new Error('Enter a valid phone number.')
+  const notes = (fields.notes ?? '').trim()
+  if (notes.length > 1000) throw new Error('Keep the stay notes to 1,000 characters.')
   const { checkIn, checkOut, stayType, location } = fields
   const rate = parsePaise(fields.rate)
   const received = parsePaise(fields.received || '0')
@@ -39,7 +41,7 @@ export function stayInput(fields) {
   const total = stayCharge(checkIn, checkOut, stayType, rate)
   if (received > total) throw new Error('The amount received exceeds the stay charge.')
   const method = Object.hasOwn(methods, fields.method) ? fields.method : undefined
-  return { name, phone, method, checkIn, checkOut, stayType, location, rate, received, deposit, total }
+  return { name, phone, notes, method, checkIn, checkOut, stayType, location, rate, received, deposit, total }
 }
 
 export function stayStatus(stay, date, today) {

@@ -37,6 +37,7 @@ export function renderStays(stays, locations, fields = {}, message = '', alterna
     <output id="stay-total" aria-live="polite">Enter dates and rate to see the total.</output>
     ${amount('received', 'Amount received (₹)', false, fields.received)}${methodSelect('method')}
     ${amount('deposit', 'Refundable deposit (₹)', false, fields.deposit)}
+    <label>Notes (optional) <textarea name="notes" maxlength="1000" rows="3">${old('notes')}</textarea></label>
     <button class="primary">Save reservation</button></form>` :
     '<p>Add a room or bed to a <a href="/properties">PG hostel</a> first.</p>'}</section>
   <section class="empty"><h2>Stay history</h2>${history ? '<ul>' + history + '</ul>' : '<p>No stays yet.</p>'}</section>`
@@ -52,6 +53,7 @@ export function renderStay(stay, location, today, message = '') {
     <p>Check-in ${stay.checkIn.replace('T', ' ')} · Checkout ${stay.checkOut.replace('T', ' ')}</p>
     <p>Stay charge ${money(stay.total)} · Received ${money(stay.received + settlement.received)} · Still due ${money(balance)}</p>
     <p>Refundable deposit ${money(stay.deposit)}</p>
+    ${stay.notes ? '<p class="stay-notes">Notes · ' + escape(stay.notes) + '</p>' : ''}
     ${stay.settlement ? '<p>Extra charge ' + money(settlement.extra) + ' · Refund paid ' + money(settlement.refund) +
       ' · Deduction ' + money(settlement.deduction) + (settlement.reason ? ' · ' + escape(settlement.reason) : '') + '</p>' : ''}
     ${stay.state === 'reserved' ? '<form method="post" action="' + path + '/check-in"><button class="primary">Check in guest</button></form>' : ''}
