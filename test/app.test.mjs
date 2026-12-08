@@ -102,8 +102,11 @@ test('monthly tenant and payment forms enforce occupancy and preserve allocation
   assert.equal((await post(propertyPath, { name: 'House 201' })).status, 303)
   const people = await (await fetch(base + '/people')).text()
   const [, location] = people.match(/value="([^"]+)">Monthly Building · House 201<\/option>/)
+  assert.match(people, /Property or hostel[\s\S]*name="propertyId"/)
+  assert.match(people, new RegExp('data-property="3" value="' + location + '"'))
   const tenant = { name: 'Ravi', phone: '9876543210', guardianPhone: '9000000011', aadhaarLastFour: '4321', officeAddress: 'Tech Park <Block A>', location, moveIn: '2026-11-15', rent: '8000', dueDay: '5', deposit: '12000' }
-  const created = await post('/people', tenant)
+  assert.equal((await post('/people', { ...tenant, propertyId: '2' })).status, 400)
+  const created = await post('/people', { ...tenant, propertyId: '3' })
   assert.equal(created.status, 303)
   assert.equal((await post('/people', { ...tenant, name: 'Anu' })).status, 409)
   const pagePath = created.headers.get('location')
@@ -142,6 +145,14 @@ test('monthly tenant and payment forms enforce occupancy and preserve allocation
   assert.equal((await post(pagePath + '/contact', { phone: '9876543210', guardianPhone: '9000000022', aadhaarLastFour: '0057', officeAddress: '' })).status, 303)
   assert.doesNotMatch(await (await fetch(base + pagePath)).text(), /Office Tower B/)
   assert.match(edited, /Payment history[\s\S]*₹3,000/)
+  assert.match(edited, /Edit tenant details/)
+  const details = { phone: '9876543210', guardianPhone: '9000000022', aadhaarLastFour: '0057', name: 'Ravi Kumar', notes: 'Updated tenant notes' }
+  assert.equal((await post(pagePath + '/contact', { ...details, name: '' })).status, 400)
+  assert.equal((await post(pagePath + '/contact', details)).status, 303)
+  const renamed = await (await fetch(base + pagePath)).text()
+  assert.match(renamed, /Ravi Kumar/)
+  assert.match(renamed, /Updated tenant notes/)
+  assert.match(renamed, /Payment history[\s\S]*₹3,000/)
   assert.match(await (await fetch(base)).text(), /1 \/ 9<\/strong>/)
   const revisionMonth = '2027-02'
   assert.equal((await post(pagePath + '/rent', { month: revisionMonth, rent: '9000' })).status, 303)
@@ -226,7 +237,7 @@ test('hostel stays reserve a particular flat bed and prevent overlaps', async ()
 test('move-out frees the unit and preserves deposit, deductions and refund history', async () => {
   const post = (path, fields) => fetch(base + path, { method: 'POST', redirect: 'manual', body: new URLSearchParams(fields) })
   const list = await (await fetch(base + '/people')).text()
-  const [, path] = list.match(/href="(\/people\/\d+)">Ravi<\/a>/)
+  const [, path] = list.match(/href="(\/people\/\d+)">Ravi Kumar<\/a>/)
   const date = '2026-12-07'
   assert.equal((await post(path + '/move-out', { date, refund: '4000', deduction: '2000', reason: 'Repairs', method: 'upi' })).status, 303)
   let profile = await (await fetch(base + path)).text()

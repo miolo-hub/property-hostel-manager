@@ -33,3 +33,23 @@ if (propertyForm) {
   type.addEventListener('change', showTracking)
   showTracking()
 }
+
+const tenantForm = document.querySelector('[data-tenant-form]')
+if (tenantForm) {
+  const property = tenantForm.elements.namedItem('propertyId')
+  const location = tenantForm.elements.namedItem('location')
+  function updateSpaces() {
+    const selected = location.selectedOptions[0]
+    for (const option of location.options) {
+      option.disabled = Boolean(option.dataset.property && option.dataset.property !== property.value)
+      option.hidden = option.disabled
+    }
+    if (selected?.disabled) location.value = ''
+    const anySpaces = [...location.options].some(option => option.value && !option.disabled)
+    location.options[0].textContent = !property.value ? 'Choose a property or hostel first' :
+      anySpaces ? 'Choose a vacant space' : 'No vacant spaces in this property'
+    location.setCustomValidity(anySpaces ? '' : 'Choose a property with a vacant space.')
+  }
+  property.addEventListener('change', updateSpaces)
+  updateSpaces()
+}
