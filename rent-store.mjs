@@ -1,4 +1,5 @@
 import { rentForMonth } from './rent.mjs'
+import { depositSummary } from './deposits.mjs'
 import { transaction } from './db-transaction.mjs'
 
 export function createRentStore(db, deposits) {
@@ -23,7 +24,7 @@ export function createRentStore(db, deposits) {
   );`)
   const tenants = db.prepare('SELECT * FROM monthly_tenants ORDER BY id DESC')
   const tenant = db.prepare('SELECT * FROM monthly_tenants WHERE id = ?')
-  const saveContact = db.prepare('UPDATE monthly_tenants SET data = json_patch(data, ?) WHERE id = ?')
+  const saveDetails = db.prepare('UPDATE monthly_tenants SET data = json_patch(data, ?) WHERE id = ?')
   const closeTenant = db.prepare('UPDATE monthly_tenants SET moved_out = ? WHERE id = ?')
   const terms = db.prepare('SELECT month, rent FROM rent_terms WHERE tenant_id = ? ORDER BY month')
   const priorTenancy = db.prepare('SELECT 1 FROM monthly_tenants WHERE location = ? AND moved_out > ? LIMIT 1')
@@ -74,7 +75,16 @@ export function createRentStore(db, deposits) {
         if (!findPayment.get(id) || !voidPayment.run(id, date, reason).changes) throw new Error('This payment is missing or already corrected.')
       })
     },
-    updateContact: (id, contact) => saveContact.run(JSON.stringify(contact), id),
+    updateTenancy(id, details) {
+      return transaction(db, () => {
+        const current = decode(tenant.get(id))
+        if (current.movedOut && details.joiningDate > current.movedOut) throw new Error('Joining date cannot be after move-out.')
+        const { refunded, deducted } = depositSummary(current.deposit, deposits.list('tenant', id))
+        if (details.deposit < refunded + deducted) throw new Error('Deposit cannot be less than refunds and deductions already recorded.')
+        saveDetails.run(JSON.stringify(details), id)
+      })
+    },
+    updateContact: (id, contact) => saveDetails.run(JSON.stringify(contact), id),
     pay: (id, payment) => transaction(db, () => recordPayment(id, payment)),
     close(id, entry) {
       return transaction(db, () => {

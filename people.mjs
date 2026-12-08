@@ -43,7 +43,8 @@ export function renderPeople(tenants, locations, today, message, { properties, p
     ${contactFields()}
     <label>Property or hostel <select name="propertyId" required><option value="">Choose a property or hostel</option>${bookingProperties}</select></label>
     <label>Unit, room or bed <select name="location" required><option value="">Choose a vacant space</option>${options}</select></label>
-    ${dateInput('moveIn', 'Move-in date', today)}
+    <label>Joining date (optional) <input type="date" name="moveIn">
+      <small>If the date is unknown, rent tracking starts today.</small></label>
     ${amountInput('rent', 'Monthly rent (₹)', true)}
     <label>Rent due day <input name="dueDay" type="number" min="1" max="31" value="5" required></label>
     ${amountInput('deposit', 'Refundable deposit (₹)')}
@@ -63,6 +64,7 @@ export function renderPeople(tenants, locations, today, message, { properties, p
 
 export function renderTenant(tenant, location, month, today, message) {
   const path = '/people/' + tenant.id
+  const joiningDate = tenant.joiningDate ?? tenant.moveIn
   const rent = tenant.movedOut && month > tenant.movedOut.slice(0, 7) ? 0 : rentForMonth(tenant.terms, month)
   const paid = tenant.payments.filter(payment => payment.month === month && !payment.voidReason).reduce((sum, payment) => sum + payment.amount, 0)
   const rows = tenant.payments.map(payment => `<li>${monthLabel(payment.month)} · ${money(payment.amount)} ·
@@ -92,15 +94,32 @@ export function renderTenant(tenant, location, month, today, message) {
       <button class="primary">Save details</button></form></details>
   <div class="profile-actions"><a class="primary" href="#record-payment">Record payment</a>
   ${tenant.movedOut ? '<a class="secondary" href="/properties?status=available">View availability</a>' : '<a class="secondary" href="#move-out">Move out</a>'}</div>
-  <p>Move-in date ${tenant.moveIn}${tenant.movedOut ? ' · Moved out ' + tenant.movedOut : ''} · Refundable deposit ${money(tenant.deposit)}</p>
+    <p>${joiningDate ? 'Joining date ' + joiningDate : 'Joining date not recorded'}${tenant.movedOut ? ' · Moved out ' + tenant.movedOut : ''}</p>
+  ${joiningDate !== tenant.moveIn ? '<p>Rent tracking starts ' + tenant.moveIn + '.</p>' : ''}
+  <p>Refundable deposit ${tenant.depositUnknown ? 'not recorded' : money(tenant.deposit)}</p>
+  <details id="tenancy-details"><summary>Edit joining date and refundable deposit</summary>
+    <form method="post" action="${path}/tenancy-details?month=${month}">
+      <label>Joining date (optional) <input type="date" name="joiningDate" value="${joiningDate}"></label>
+      <label>Refundable deposit collected (₹) <input name="deposit" inputmode="decimal" maxlength="12" value="${tenant.depositUnknown ? '' : (tenant.deposit / 100).toFixed(2)}"></label>
+      <small>Leave unknown values blank. Changing the joining date leaves the rent tracking start and payment history intact.</small>
+      <button class="primary">Save joining date and deposit</button>
+    </form></details>
   ${tenant.notes ? '<p>' + escape(tenant.notes) + '</p>' : ''}
   <form method="get" action="${path}"><label>Show rent month <input name="month" type="month" value="${month}" required></label>
   <button class="primary">View month</button></form>
   <h3>${monthLabel(month)}</h3>
   <p>${rent ? 'Due ' + dueDate(month, tenant.dueDay, tenant.moveIn) + ' · Rent ' + money(rent) +
     ' · Paid ' + money(paid) + ' · ' + (rent === paid ? 'Paid up' : 'Still due ' + money(rent - paid)) : 'No rent scheduled'}</p></section>
-  <section class="empty" id="record-payment"><h2>Record rent payment</h2>${paymentForm}</section>
-  <section class="empty"><h2>Payment history</h2>${rows ? '<ul>' + rows + '</ul>' : '<p>No payments yet.</p>'}</section>
+  <section class="empty" id="record-payment"><h2>Record rent payment</h2>${paymentForm}${tenant.movedOut ? '' : '<p><a href="#advance-rent">Record advance rent</a></p>'}</section>
+  ${tenant.movedOut ? '' : `<section class="empty"><details id="advance-rent"><summary>Record advance rent</summary>
+    <form method="post" action="${path}/advance">
+      ${dateInput('date', 'Date received', today)}
+      <label>Month covered <input name="month" type="month" required></label>
+      ${amountInput('amount', 'Advance rent amount (₹)', true)}
+      <label>Method <select name="method">${methodOptions}</select></label>
+      <button class="primary">Save advance rent</button>
+    </form></details></section>`}
+  <section class="empty" id="payment-history"><h2>Payment history</h2>${rows ? '<ul>' + rows + '</ul>' : '<p>No payments yet.</p>'}</section>
   ${depositView(tenant.deposit, tenant.deposits, path, today, Boolean(tenant.movedOut))}
   ${tenant.movedOut ? '' : `<section class="empty"><details id="move-out"${message ? ' open' : ''}><summary>Move out</summary><p>Confirm the move-out to make this space available from that date.</p>
   <form method="post" action="${path}/move-out">${dateInput('date', 'Move-out date', today)}
