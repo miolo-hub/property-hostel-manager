@@ -11,6 +11,13 @@ const dateInput = (name, label, value) => '<label>' + label + ' <input type="dat
 const amountInput = (name, label, required = false) => '<label>' + label + ' <input name="' + name + '" inputmode="decimal" maxlength="12"' + (required ? ' required' : '') + '></label>'
 const alert = message => message ? '<p role="alert">' + escape(message) + '</p>' : ''
 
+function contactFields(tenant = {}) {
+  return `<label>Phone <input type="tel" name="phone" required maxlength="25" value="${escape(tenant.phone ?? '')}"></label>
+    <label>Parent or guardian phone (optional) <input type="tel" name="guardianPhone" maxlength="25" value="${escape(tenant.guardianPhone ?? '')}"></label>
+    <label>Aadhaar last four digits (optional) <input name="aadhaarLastFour" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="${escape(tenant.aadhaarLastFour ?? '')}"></label>`
+}
+
+
 export function renderPeople(tenants, locations, today, message, { properties, propertyId, unpaid, month, scopedTenants }) {
   const names = new Map(locations.map(location => [location.key, location.label]))
   const taken = new Set(scopedTenants.filter(tenant => !tenant.movedOut).map(tenant => tenant.location))
@@ -28,7 +35,7 @@ export function renderPeople(tenants, locations, today, message, { properties, p
     <button class="primary">Apply filters</button></form>`
   const form = options ? `<form method="post" action="/people">
     <label>Name <input name="name" required maxlength="100" autocomplete="name"></label>
-    <label>Phone <input type="tel" name="phone" required maxlength="25"></label>
+    ${contactFields()}
     <label>Unit, room or bed <select name="location" required><option value="">Choose a vacant space</option>${options}</select></label>
     ${dateInput('moveIn', 'Move-in date', today)}
     ${amountInput('rent', 'Monthly rent (₹)', true)}
@@ -68,9 +75,14 @@ export function renderTenant(tenant, location, month, today, message) {
   return `${alert(message)}<p><a href="/people">All tenants and guests</a></p>
   <section class="empty"><h2>${escape(tenant.name)}</h2>
   <p>${escape(location ?? 'Space unavailable')} · ${escape(tenant.phone)}</p>
+  ${tenant.guardianPhone ? '<p>Parent or guardian phone · ' + escape(tenant.guardianPhone) + '</p>' : ''}
+  ${tenant.aadhaarLastFour ? '<p>Aadhaar ending ' + escape(tenant.aadhaarLastFour) + '</p>' : ''}
+  <details id="tenant-details"><summary>Edit contact and ID details</summary>
+    <form method="post" action="${path}/contact?month=${month}">
+      ${contactFields(tenant)}<button class="primary">Save details</button></form></details>
   <div class="profile-actions"><a class="primary" href="#record-payment">Record payment</a>
   ${tenant.movedOut ? '<a class="secondary" href="/properties?status=available">View availability</a>' : '<a class="secondary" href="#move-out">Move out</a>'}</div>
-  <p>Move-in date ${tenant.moveIn}${tenant.moveIn}${tenant.movedOut ? ' · Moved out ' + tenant.movedOut : ''} · Refundable deposit ${money(tenant.deposit)}</p>
+  <p>Move-in date ${tenant.moveIn}${tenant.movedOut ? ' · Moved out ' + tenant.movedOut : ''} · Refundable deposit ${money(tenant.deposit)}</p>
   ${tenant.notes ? '<p>' + escape(tenant.notes) + '</p>' : ''}
   <form method="get" action="${path}"><label>Show rent month <input name="month" type="month" value="${month}" required></label>
   <button class="primary">View month</button></form>
