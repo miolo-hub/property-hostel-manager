@@ -31,14 +31,24 @@ export function rentForMonth(terms, month) {
   return terms.findLast(term => term.month <= month)?.rent ?? 0
 }
 
+export function tenantContact(fields) {
+  const phone = (fields.phone ?? '').trim()
+  const guardianPhone = (fields.guardianPhone ?? '').trim()
+  const aadhaarLastFour = (fields.aadhaarLastFour ?? '').trim()
+  const validPhone = value => /^[+\d][\d ()-]{6,24}$/.test(value) && value.replace(/\D/g, '').length >= 7
+  if (!validPhone(phone)) throw new Error('Enter a valid tenant phone number.')
+  if (guardianPhone && !validPhone(guardianPhone)) throw new Error('Enter a valid parent or guardian phone number.')
+  if (aadhaarLastFour && !/^\d{4}$/.test(aadhaarLastFour)) throw new Error('Enter only the last four digits of Aadhaar.')
+  return { phone, guardianPhone, aadhaarLastFour }
+}
+
+
 export function tenantInput(fields, today) {
   const name = (fields.name ?? '').trim()
-  const phone = (fields.phone ?? '').trim()
   const dueDay = Number(fields.dueDay)
   const rent = parsePaise(fields.rent)
   const deposit = parsePaise(fields.deposit || '0')
   if (!name || name.length > 100) throw new Error('Enter a name up to 100 characters.')
-  if (!/^[+\d][\d ()-]{6,24}$/.test(phone) || phone.replace(/\D/g, '').length < 7) throw new Error('Enter a valid phone number.')
   if (!validDate(fields.moveIn ?? '')) throw new Error('Enter a valid move-in date.')
   if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) throw new Error('Enter a rent due day from 1 to 31.')
   if (!rent) throw new Error('Rent must be greater than zero.')
@@ -49,7 +59,7 @@ export function tenantInput(fields, today) {
       advance.allocations[0].month < fields.moveIn.slice(0, 7) || advance.allocations[0].amount > rent)) {
     throw new Error('Apply advance rent to a future month in this tenancy, up to one month’s rent.')
   }
-  return { name, phone, moveIn: fields.moveIn, dueDay, deposit, notes: (fields.notes ?? '').trim(), rent, advance }
+  return { name, ...tenantContact(fields), moveIn: fields.moveIn, dueDay, deposit, notes: (fields.notes ?? '').trim(), rent, advance }
 }
 
 export function paymentInput(fields, today) {

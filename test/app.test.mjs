@@ -102,7 +102,7 @@ test('monthly tenant and payment forms enforce occupancy and preserve allocation
   assert.equal((await post(propertyPath, { name: 'House 201' })).status, 303)
   const people = await (await fetch(base + '/people')).text()
   const [, location] = people.match(/value="([^"]+)">Monthly Building · House 201<\/option>/)
-  const tenant = { name: 'Ravi', phone: '9876543210', location, moveIn: '2026-11-15', rent: '8000', dueDay: '5', deposit: '12000' }
+  const tenant = { name: 'Ravi', phone: '9876543210', guardianPhone: '9000000011', aadhaarLastFour: '4321', location, moveIn: '2026-11-15', rent: '8000', dueDay: '5', deposit: '12000' }
   const created = await post('/people', tenant)
   assert.equal(created.status, 303)
   assert.equal((await post('/people', { ...tenant, name: 'Anu' })).status, 409)
@@ -127,6 +127,15 @@ test('monthly tenant and payment forms enforce occupancy and preserve allocation
   const tenantPage = await (await fetch(base + pagePath)).text()
   assert.match(tenantPage, /href="#move-out">Move out/)
   assert.match(tenantPage, /id="move-out"/)
+  assert.match(tenantPage, /Parent or guardian phone[\s\S]*9000000011/)
+  assert.match(tenantPage, /Aadhaar ending 4321/)
+  assert.equal((await post(pagePath + '/contact', { phone: '9876543210', aadhaarLastFour: '123456789012' })).status, 400)
+  assert.equal((await post(pagePath + '/contact', { phone: '9876543210', guardianPhone: 'abc' })).status, 400)
+  assert.equal((await post(pagePath + '/contact', { phone: '9876543210', guardianPhone: '9000000022', aadhaarLastFour: '0057' })).status, 303)
+  const edited = await (await fetch(base + pagePath)).text()
+  assert.match(edited, /Aadhaar ending 0057/)
+  assert.match(edited, /9000000022/)
+  assert.match(edited, /Payment history[\s\S]*₹3,000/)
   assert.match(await (await fetch(base)).text(), /1 \/ 9<\/strong>/)
   const revisionMonth = '2027-02'
   assert.equal((await post(pagePath + '/rent', { month: revisionMonth, rent: '9000' })).status, 303)

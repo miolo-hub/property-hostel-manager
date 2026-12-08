@@ -8,7 +8,7 @@ import { createStore } from './store.mjs'
 import { authorizedOwner, deploymentConfig } from './deployment.mjs'
 
 export { deploymentConfig }
-import { availableLocations, dayInIndia, methods, parsePaise, paymentInput, tenantInput, validDate, validMonth } from './rent.mjs'
+import { availableLocations, dayInIndia, methods, parsePaise, paymentInput, tenantContact, tenantInput, validDate, validMonth } from './rent.mjs'
 import { renderPeople, renderTenant } from './people.mjs'
 import { depositInput } from './deposits.mjs'
 import { buildMoney, correctionReason, expenseInput, expenseTargets } from './money.mjs'
@@ -61,7 +61,7 @@ function peopleResponse(store, path, query, today, fields) {
   const currentMonth = today.slice(0, 7)
   const rawMonth = query.get('month') ?? ''
   let month = validMonth(rawMonth) ? rawMonth : currentMonth
-  const route = /^\/people\/(\d+)(?:\/(payments|rent|move-out|deposit))?$/.exec(path)
+  const route = /^\/people\/(\d+)(?:\/(payments|rent|move-out|deposit|contact))?$/.exec(path)
   const properties = store.list()
   const selected = Number(query.get('property')) || 0
   const propertyId = properties.some(property => property.id === selected) ? selected : 0
@@ -95,6 +95,10 @@ function peopleResponse(store, path, query, today, fields) {
   const profile = (message, status = 200) => ({ status, html: renderTenant(tenant, label, month, today, message) })
   if (!fields) return profile()
   try {
+    if (route[2] === 'contact') {
+      store.rent.updateContact(id, tenantContact(fields))
+      return { redirect: '/people/' + id + '?month=' + month + '#tenant-details' }
+    }
     if (route[2] === 'move-out' || route[2] === 'deposit') {
       const entry = depositInput(fields, today, tenant.movedOut ?? tenant.moveIn)
       if (route[2] === 'move-out') store.rent.close(id, entry)
@@ -350,7 +354,7 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth, acc
     }
     const store = session ? accounts.storeFor(session, ownerStore) : ownerStore
     if (store !== ownerStore) response.once('close', store.close)
-    const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent|move-out|deposit))?)?$/.test(path)
+    const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent|move-out|deposit|contact))?)?$/.test(path)
     const stayPath = /^\/people\/stays(?:\/\d+(?:\/(?:check-in|check-out|extend|deposit))?)?$/.test(path)
     const remindersPath = path === '/home/reminders'
     const moneyPath = /^\/money\/(?:expenses(?:\/\d+\/correct)?|rent\/\d+\/correct)$/.test(path)
