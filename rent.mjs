@@ -54,19 +54,22 @@ export function tenantInput(fields, today) {
   const name = (fields.name ?? '').trim()
   const dueDay = Number(fields.dueDay)
   const rent = parsePaise(fields.rent)
+  const joiningDate = fields.moveIn ?? ''
+  const moveIn = joiningDate || today
   const deposit = parsePaise(fields.deposit || '0')
+  const depositUnknown = !fields.deposit
   if (!name || name.length > 100) throw new Error('Enter a name up to 100 characters.')
-  if (!validDate(fields.moveIn ?? '')) throw new Error('Enter a valid move-in date.')
+  if (!validDate(moveIn)) throw new Error('Enter a valid move-in date.')
   if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) throw new Error('Enter a rent due day from 1 to 31.')
   if (!rent) throw new Error('Rent must be greater than zero.')
   const advance = fields.advanceAmount ? paymentInput({
     date: today, method: fields.advanceMethod, month: fields.advanceMonth, amount: fields.advanceAmount,
   }, today) : null
   if (advance && (advance.allocations[0].month <= today.slice(0, 7) ||
-      advance.allocations[0].month < fields.moveIn.slice(0, 7) || advance.allocations[0].amount > rent)) {
+      advance.allocations[0].month < moveIn.slice(0, 7) || advance.allocations[0].amount > rent)) {
     throw new Error('Apply advance rent to a future month in this tenancy, up to one month’s rent.')
   }
-  return { name, ...tenantContact(fields), moveIn: fields.moveIn, dueDay, deposit, notes: (fields.notes ?? '').trim(), rent, advance }
+  return { name, ...tenantContact(fields), moveIn, joiningDate, dueDay, deposit, depositUnknown, notes: (fields.notes ?? '').trim(), rent, advance }
 }
 
 export function paymentInput(fields, today) {

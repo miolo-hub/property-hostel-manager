@@ -61,7 +61,7 @@ function peopleResponse(store, path, query, today, fields) {
   const currentMonth = today.slice(0, 7)
   const rawMonth = query.get('month') ?? ''
   let month = validMonth(rawMonth) ? rawMonth : currentMonth
-  const route = /^\/people\/(\d+)(?:\/(payments|rent|move-out|deposit|contact))?$/.exec(path)
+  const route = /^\/people\/(\d+)(?:\/(payments|rent|move-out|deposit|contact|tenancy-details|advance))?$/.exec(path)
   const properties = store.list()
   const selected = Number(query.get('property')) || 0
   const propertyId = properties.some(property => property.id === selected) ? selected : 0
@@ -99,6 +99,20 @@ function peopleResponse(store, path, query, today, fields) {
   const profile = (message, status = 200) => ({ status, html: renderTenant(tenant, label, month, today, message) })
   if (!fields) return profile()
   try {
+    if (route[2] === 'tenancy-details') {
+      const joiningDate = fields.joiningDate ?? ''
+      if (joiningDate && !validDate(joiningDate)) throw new Error('Enter a valid joining date.')
+      store.rent.updateTenancy(id, { joiningDate, deposit: parsePaise(fields.deposit || '0'), depositUnknown: !fields.deposit })
+      return { redirect: '/people/' + id + '?month=' + month + '#tenancy-details' }
+    }
+    if (route[2] === 'advance') {
+      const payment = paymentInput({ date: fields.date, method: fields.method, month: fields.month, amount: fields.amount }, today)
+      if (payment.allocations[0].month <= payment.date.slice(0, 7)) {
+        throw new Error('Choose a rent month after the date the advance was received.')
+      }
+      store.rent.pay(id, payment)
+      return { redirect: '/people/' + id + '?month=' + month + '#payment-history' }
+    }
     if (route[2] === 'contact') {
       store.rent.updateContact(id, tenantContact(fields))
       return { redirect: '/people/' + id + '?month=' + month + '#tenant-details' }
@@ -358,7 +372,7 @@ export function createApp({ filename = ':memory:', today = dayInIndia, auth, acc
     }
     const store = session ? accounts.storeFor(session, ownerStore) : ownerStore
     if (store !== ownerStore) response.once('close', store.close)
-    const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent|move-out|deposit|contact))?)?$/.test(path)
+    const peoplePath = /^\/people(?:\/\d+(?:\/(?:payments|rent|move-out|deposit|contact|tenancy-details|advance))?)?$/.test(path)
     const stayPath = /^\/people\/stays(?:\/\d+(?:\/(?:check-in|check-out|extend|deposit))?)?$/.test(path)
     const remindersPath = path === '/home/reminders'
     const moneyPath = /^\/money\/(?:expenses(?:\/\d+\/correct)?|rent\/\d+\/correct)$/.test(path)
