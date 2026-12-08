@@ -118,4 +118,4 @@ details[id], section[id], .spaces li[id] { scroll-margin-top: 1rem; }
 .auth-switch { margin: 1.1rem 0 0; }
 .auth-switch a { color: var(--green); font-weight: 700; }
 .account-controls button { width: auto; }
-.tenant-office-address { white-space: pre-line; overflow-wrap: anywhere; }
+.tenant-office-address, .stay-notes { white-space: pre-line; overflow-wrap: anywhere; }

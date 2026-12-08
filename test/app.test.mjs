@@ -183,11 +183,13 @@ test('hostel stays reserve a particular flat bed and prevent overlaps', async ()
   const options = await (await fetch(base + '/people/stays')).text()
   const [, bed] = options.match(/value="([^"]+)">Apartment PG · 101 · Hall · Bed 2<\/option>/)
   const booking = {
-    name: 'Maya', phone: '9000000000', location: bed, checkIn: '2026-12-07T14:00',
+    name: 'Maya', phone: '9000000000', notes: 'Arrives after <8 pm>', location: bed, checkIn: '2026-12-07T14:00',
     checkOut: '2026-12-08T11:00', stayType: 'daily', rate: '700', received: '200', deposit: '500',
   }
   const reservation = await post('/people/stays', booking)
   assert.equal(reservation.status, 303)
+  assert.match(options, /Notes \(optional\)/)
+  assert.match(await (await fetch(base + reservation.headers.get('location'))).text(), /Arrives after &lt;8 pm&gt;/)
   const path = reservation.headers.get('location')
   assert.match(await (await fetch(base + path)).text(), /₹700[\s\S]*Still due ₹500/)
   const after = await post('/people/stays', { ...booking, name: 'Later guest', checkIn: '2026-12-08T11:00', checkOut: '2026-12-09T10:00' })
@@ -201,7 +203,9 @@ test('hostel stays reserve a particular flat bed and prevent overlaps', async ()
   })).status, 409)
   const conflict = await post('/people/stays', { ...booking, name: 'Other guest' })
   assert.equal(conflict.status, 409)
-  assert.match(await conflict.text(), /Available spaces[\s\S]*Bedroom 1/)
+  const rejectedBooking = await conflict.text()
+  assert.match(rejectedBooking, /Available spaces[\s\S]*Bedroom 1/)
+  assert.match(rejectedBooking, /Arrives after &lt;8 pm&gt;/)
   const availability = await (await fetch(base + '/properties?date=2026-12-07&status=reserved')).text()
   assert.match(availability, /Hall[\s\S]*Bed 2 · Reserved/)
   assert.doesNotMatch(availability, /Bed 1 · Occupied/)
