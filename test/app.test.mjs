@@ -307,3 +307,37 @@ test('monthly reports keep dues, cash, deposits and corrected vacancy expenses s
   assert.match(quietHome, /Reminders are off/)
   assert.doesNotMatch(quietHome, /Reservation starting soon/)
 })
+
+test('flat and area names can be corrected without deleting recorded history', async () => {
+  const post = (path, fields) => fetch(base + path, {
+    method: 'POST', redirect: 'manual', body: new URLSearchParams(fields),
+  })
+  const flat = '/properties/2/spaces/2/manage'
+  const hall = '/properties/2/spaces/2/areas/1/manage'
+  assert.equal((await post(flat, { operation: 'rename', name: 'Flat 201' })).status, 303)
+  assert.equal((await post(hall, { operation: 'rename', name: 'Living room' })).status, 303)
+  const listing = await (await fetch(base + '/properties')).text()
+  assert.match(listing, /Flat 201/)
+  assert.match(listing, /Living room/)
+  assert.match(listing, /Move out · Anu/)
+  assert.equal((await post(hall, { operation: 'delete', confirmed: 'yes' })).status, 409)
+  assert.equal((await post(flat, { operation: 'delete', confirmed: 'yes' })).status, 409)
+  assert.equal((await post('/properties/1/spaces/2/manage', { operation: 'rename', name: 'Wrong property' })).status, 404)
+
+  const created = await post('/properties/2/spaces', { name: 'Temporary flat' })
+  const flatId = created.headers.get('location').split('#add-area-')[1]
+  const path = '/properties/2/spaces/' + flatId
+  assert.equal((await post(path + '/areas', { name: 'Temporary area', bedCount: '1' })).status, 303)
+  const current = await (await fetch(base + '/properties')).text()
+  const [, areaPath] = current.match(new RegExp('action="(' + path + '/areas/\\d+/manage)"'))
+  assert.equal((await post(areaPath, { operation: 'delete' })).status, 400)
+  assert.equal((await post(areaPath, { operation: 'delete', confirmed: 'yes' })).status, 303)
+  assert.doesNotMatch(await (await fetch(base + '/properties')).text(), /Temporary area/)
+  assert.equal((await post(path + '/manage', { operation: 'delete', confirmed: 'yes' })).status, 303)
+  assert.doesNotMatch(await (await fetch(base + '/properties')).text(), /Temporary flat/)
+  const withExpense = await post('/properties/2/spaces', { name: 'Flat with an expense' })
+  const expenseFlat = withExpense.headers.get('location').split('#add-area-')[1]
+  assert.equal((await post('/money/expenses', { property: '2', target: 'space:' + expenseFlat,
+    date: '2026-12-07', amount: '500', category: 'repairs', method: 'cash' })).status, 303)
+  assert.equal((await post('/properties/2/spaces/' + expenseFlat + '/manage', { operation: 'delete', confirmed: 'yes' })).status, 409)
+})

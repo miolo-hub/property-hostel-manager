@@ -27,7 +27,7 @@ export const escapeHtml = value => value.replace(/[&<>"']/g, character => entiti
 
 export function newArea({ name = '', bedCount }) {
   name = name.trim()
-  if (!name || name.length > 100) throw new Error('Enter an area name up to 100 characters.')
+  if (!name || name.length > 100 || name.includes(String.fromCharCode(0))) throw new Error('Enter an area name up to 100 characters.')
   return { name, beds: makeBeds(bedCount) }
 }
 
@@ -61,6 +61,20 @@ function renderBeds(beds, states, spaceId, areaId, filter) {
   return rows ? '<ul>' + rows + '</ul>' : ''
 }
 
+function manageSpaceForm(endpoint, name, kind) {
+  return `<details class="flow-action"><summary>Edit or delete ${kind}</summary>
+    <form method="post" action="${endpoint}">
+      <label>${kind === 'flat' ? 'Flat' : 'Area'} name <input name="name" maxlength="100" required value="${escapeHtml(name)}"></label>
+      <button class="primary" name="operation" value="rename">Save name</button>
+    </form>
+    <form method="post" action="${endpoint}">
+      <label class="delete-confirmation"><input type="checkbox" name="confirmed" value="yes" required>
+        Confirm removal of this ${kind}${kind === 'flat' ? ' and its areas' : ' and its beds'}.</label>
+      <button class="secondary" name="operation" value="delete">Delete ${kind}</button>
+    </form></details>`
+}
+
+
 function renderAreas(property, flat, states, filter) {
   const groups = flat.areas.map(area => {
     const beds = renderBeds(area.beds, states, flat.id, area.id, filter)
@@ -68,7 +82,7 @@ function renderAreas(property, flat, states, filter) {
     const count = area.beds.filter((_, index) => status(states, flat.id, index + 1, area.id) === 'Vacant').length
     return `<section class="flat-area">
     <h3>${escapeHtml(area.name)} <small>${count} / ${area.beds.length} vacant</small></h3>
-    ${beds}</section>`
+    ${beds}${filter ? '' : manageSpaceForm('/properties/' + property.id + '/spaces/' + flat.id + '/areas/' + area.id + '/manage', area.name, 'area')}</section>`
   }).join('')
   if (filter) return groups
   return `${groups || '<p>No areas yet.</p>'}
@@ -84,7 +98,10 @@ function renderAreas(property, flat, states, filter) {
 
 function renderSpace(property, space, states, filter) {
   let detail
-  if (property.tracking === 'flat') detail = renderAreas(property, space, states, filter)
+  if (property.tracking === 'flat') {
+    detail = renderAreas(property, space, states, filter)
+    if (!filter) detail += manageSpaceForm('/properties/' + property.id + '/spaces/' + space.id + '/manage', space.name, 'flat')
+  }
   else if (space.beds.length) detail = renderBeds(space.beds, states, space.id, undefined, filter)
   else {
     const current = status(states, space.id)
